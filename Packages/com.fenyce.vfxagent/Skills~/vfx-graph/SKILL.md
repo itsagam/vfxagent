@@ -21,7 +21,8 @@ VFXCompilationMode, VisualEffectAssetDesc): reach them through reflection (see L
 After a change, run `VfxSelfTest.Run(@"<report path>")` and require every check to pass (`69/69`, or the current
 total), and `VfxCoverage.Run`. A lesson that only works around a gap in the tool goes once the tool is fixed.
 This skill lives only here, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
-describes. A project loads it through a stub `.claude/skills/vfx-graph/SKILL.md` that only says where it is.
+describes. A project loads it through a symbolic link to this folder, `.claude/skills/vfx-graph`, kept in its
+repository: a clone needs git's `core.symlinks` on and, on Windows, Developer Mode, or the link is a plain file.
 
 ## Calls (from `unity command script eval --file <file>.cs --project-path <repository root> --format json`)
 - `VfxGraphTool.Describe(path, compile:false)` - readable dump: contexts + flow links, blocks with settings/inputs/links,
