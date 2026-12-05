@@ -71,7 +71,8 @@ n-th block with that name (0-based).
 
 **Graphs**
 - `copy <src.vfx> <dst.vfx>` - copy and make dst the target, making its folder if it is missing. Copying over an
-  existing graph replaces its contents and keeps its GUID, so scenes and prefabs that use it keep working.
+  existing graph replaces its contents and keeps its GUID, so scenes and prefabs that use it keep working; like any
+  edit, it counts once the script saves after it, and a script that stops or ends before that puts the original back.
 - `open <path.vfx>` - target an existing graph.
 - `newsubgraph <operator|block> <path>` - create and save an empty `.vfxoperator` / `.vfxblock` and make it the
   current target, making its folder if it is missing. The extension must match and the file must not exist; a block
@@ -339,7 +340,7 @@ For what no op covers, from code in this package:
 - **Give every fix a self-test case** in `VfxSelfTest.cs` that fails without it: check for the fixed result, not for a
   value the default already has (a mesh output's default mesh is the Cube), and avoid wants that also match a success
   text ("shader error" is inside "no shader errors").
-- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass (`84/84`, or the current
+- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass (`89/89`, or the current
   total), and `VfxCoverage.Run`.
 - **Compute shader messages are filled lazily**: `ShaderUtil.GetComputeShaderMessages` is empty until the kernel is
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.

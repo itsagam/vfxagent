@@ -19,7 +19,9 @@ Gaps that made an agent work around the tool, fixed, and the skill rewritten as 
 - `set` / `setctx` / `setop` / `setin` on a position, vector or direction slot: the whole value was refused with only a
   console exception. It now takes; any value a slot does not take stops the script, naming its sub-slots.
 - `copy` over an existing graph replaces its contents and keeps its GUID, instead of a new asset that broke every
-  reference to it.
+  reference to it. It counts once the script saves after it: a script that stops or ends before that puts the original
+  file back. The graph in memory is rebuilt from the copy, custom attributes included (the old ones stayed registered,
+  so adding one again failed).
 - Edits a script makes after its last `save` are discarded when it ends (and reported), instead of staying in memory
   for the next script's save to write.
 - `removectx` and `removeblock` unlink their blocks' data links, so `paramprune` straight after them finds the

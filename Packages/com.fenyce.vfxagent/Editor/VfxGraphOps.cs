@@ -9,7 +9,8 @@
 // Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
 // Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
 // or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name.
-//   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it)
+//   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it),
+//                                            and gets its original file back unless the script saves after the copy
 //   open <path.vfx>                          target an existing graph
 //   newsubgraph <operator|block> <path>      create an empty .vfxoperator/.vfxblock and make it the target (block gets its VFXBlockSubgraphContext)
 //   subparam <in|out> <type> "<name>" [default]   add an exposed input or isOutput interface parameter in the current graph
@@ -85,6 +86,7 @@ public static class VfxGraphOps
         var log = new StringBuilder();
         VFXGraph g = null; string path = null; bool dirty = false;
         object snapshot = null; string snapshotAt = null;   // g.Backup() at the last copy/open/newsubgraph/save (transaction rollback point)
+        var replaced = new Dictionary<string, byte[]>();     // graphs copied over and not saved since -> their original files
         var ops = new Dictionary<string, IVFXSlotContainer>();   // operator ids made by addop/addsubgraph op in this script
         s_NewCtx.Clear();
         int lineNo = 0;
@@ -101,9 +103,11 @@ public static class VfxGraphOps
                     case "copy":
                         EnsureFolder(FolderOf(t[2]));
                         if (AssetDatabase.LoadMainAssetAtPath(t[2]) != null)
-                        {   // over an existing asset: replace its contents, so its GUID and every reference to it stay
+                        {   // over an existing asset: replace its contents, so its GUID and every reference to it stay. It counts once
+                            // the script saves after it; until then the original file is kept, to be put back.
+                            if (!replaced.ContainsKey(t[2])) replaced[t[2]] = System.IO.File.ReadAllBytes(FileUtil.GetPhysicalPath(t[2]));
                             System.IO.File.Copy(FileUtil.GetPhysicalPath(t[1]), FileUtil.GetPhysicalPath(t[2]), true);
-                            AssetDatabase.ImportAsset(t[2], ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                            Reload(t[2]);
                         }
                         else if (!AssetDatabase.CopyAsset(t[1], t[2])) throw new Exception("copy failed");
                         path = t[2]; g = VfxGraphTool.LoadGraph(path);
@@ -657,7 +661,7 @@ public static class VfxGraphOps
                         break;
                     }
                     case "save":
-                        g.SetExpressionGraphDirty(); VfxGraphTool.Save(g); dirty = false;
+                        g.SetExpressionGraphDirty(); VfxGraphTool.Save(g); dirty = false; replaced.Remove(path);
                         snapshot = g.Backup(); snapshotAt = $"after the last save (line {lineNo})";
                         log.AppendLine($"{lineNo}: saved {path}"); break;
                     case "compile":
@@ -679,6 +683,7 @@ public static class VfxGraphOps
                     log.AppendLine($"stopped; rolled back to the state {snapshotAt}");
                 }
                 else log.AppendLine("stopped");
+                PutBack(replaced, log);
                 return log.ToString();
             }
         }
@@ -688,7 +693,30 @@ public static class VfxGraphOps
             g.PrepareGraph(); g.UpdateSubAssets(); EditorUtility.SetDirty(g);
             log.AppendLine($"unsaved edits discarded: the script did not save after them; the graph is as it was {snapshotAt}");
         }
+        PutBack(replaced, log);
         return log.ToString();
+    }
+
+    // Reimports a graph whose file was replaced, then rebuilds what the file does not hold (the custom attribute registry,
+    // system names): a reimport alone left the old graph's custom attributes registered, so adding one again failed.
+    static VFXGraph Reload(string assetPath)
+    {
+        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+        var graph = VfxGraphTool.LoadGraph(assetPath);
+        graph.Restore(graph.Backup());
+        return graph;
+    }
+
+    // A graph copied over and not saved since gets its original file back.
+    static void PutBack(Dictionary<string, byte[]> replaced, StringBuilder log)
+    {
+        foreach (var kv in replaced)
+        {
+            System.IO.File.WriteAllBytes(FileUtil.GetPhysicalPath(kv.Key), kv.Value);
+            Reload(kv.Key);
+            log.AppendLine($"put back the original {kv.Key}: the script did not save after copying over it");
+        }
+        replaced.Clear();
     }
 
     // An asset's folder, with forward slashes.

@@ -199,6 +199,22 @@ public static class VfxSelfTest
             C("copy_into_new_folder", S($"copy {Src} {Root}New/Deeper/Made.vfx", "save"),
                 Log("ERROR", not: true),
                 Log("saved " + Root + "New/Deeper/Made.vfx")),
+            new Case { Name = "copy_over_resets_custom_attributes", Code = () =>
+                {   // rebuilding a graph that has a custom attribute: the second copy-over left the old attribute registered
+                    string empty = "Packages/com.unity.visualeffectgraph/Editor/Templates/Empty.vfx", attrG = Root + "Attr.vfx";
+                    var script = S($"copy {empty} {attrG}", "attr add \"Foo\" float \"test\"", "save");
+                    return VfxGraphOps.Apply(script) + VfxGraphOps.Apply(script);
+                },
+                Checks = new[] { Log("ERROR", not: true), new Check { From = "log", Want = "attr add 'Foo'", Count = 2 } } },
+            new Case { Name = "copy_over_puts_original_back", Code = () =>
+                {   // a copy over a graph counts only once the script saves after it
+                    string orig = Root + "Original.vfx";
+                    return VfxGraphOps.Apply(S($"copy {Src} {orig}", "param float \"Keep\" 1", "save"))
+                        + VfxGraphOps.Apply(S($"copy {Src} {orig}", "set Init \"No Such Block\" A=1"))   // stops after the copy
+                        + VfxGraphOps.Apply(S($"copy {Src} {orig}", "param float \"Other\" 2"));         // ends without a save
+                },
+                Checks = new[] { new Check { From = "log", Want = "put back the original", Count = 2 },
+                                 Desc(Root + "Original.vfx", "'Keep'"), Desc(Root + "Original.vfx", "'Other'", not: true) } },
             new Case { Name = "copy_keeps_guid", Code = () =>
                 {
                     var log = VfxGraphOps.Apply(S($"copy {Src} {keepA}", "addctx VFXBasicSpawner extra", "save", $"copy {Src} {keepB}", "save"));
