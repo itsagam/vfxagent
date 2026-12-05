@@ -34,10 +34,10 @@ changed in place; installed as a git package instead, it is a read-only copy in 
    can be run again as it is; edits made after the last `save` are discarded when the script ends, and the report says
    so. A `save` earlier in the script has already written its edits to disk.
 4. **Check it compiled.** `compile` lists the compiled systems: `success=True` with 0 systems means every system was
-   skipped ([When something is wrong](#when-something-is-wrong)), and each model error shows as `INVALID [...]`. After
-   any Custom HLSL, `save` then `gpucheck`: GPU shader errors never reach the compile report.
-5. **Judge it running, in Play mode.** Edit mode tells nothing about a running effect: `aliveCount` reads 0 there, and
-   `Simulate()` plus a manual render show nothing. Scripts are refused during Play.
+   skipped ([When something is wrong](#when-something-is-wrong)). After any Custom HLSL, `save` then `gpucheck`: GPU
+   shader errors never reach the compile report (they are also in `Logs/shadercompiler-*.log`).
+5. **Judge it running, in Play mode.** Edit mode tells nothing about a running effect (`Simulate()` plus a manual
+   render show nothing). Scripts are refused during Play.
 6. **Expose every tuning value** as a parameter (`param` + `link`), so it is tuned in the VisualEffect inspector
    without editing the graph.
 
@@ -71,8 +71,8 @@ n-th block with that name (0-based).
 
 **Graphs**
 - `copy <src.vfx> <dst.vfx>` - copy and make dst the target, making its folder if it is missing. Copying over an
-  existing graph replaces its contents and keeps its GUID, so scenes and prefabs that use it keep working; like any
-  edit, it counts once the script saves after it, and a script that stops or ends before that puts the original back.
+  existing graph replaces its contents and keeps its GUID, so scenes and prefabs that use it keep working; unless the
+  script saves after the copy, the original file comes back.
 - `open <path.vfx>` - target an existing graph.
 - `newsubgraph <operator|block> <path>` - create and save an empty `.vfxoperator` / `.vfxblock` and make it the
   current target, making its folder if it is missing. The extension must match and the file must not exist; a block
@@ -97,7 +97,7 @@ n-th block with that name (0-based).
   Names carry the search's markup: `"One Minus (1-x)"`, `"Get|_Spawn Index"`, `"Output Particle|Shader Graph|Quad"`. A
   wrong name returns the closest ones. Some nodes are never found by name (Orient's modes, a custom attribute's Get):
   add those by type, `addblock <ctx> Orient mode=FixedAxis`, `addop VFXAttributeParameter <id> attribute=<name>`,
-  `addop AgeOverLifetime <id>`, `addop SampleCurve <id>`, `addop SpawnState <id>`, `addop Random <id> seed=PerParticle constant=true`.
+  `addop AgeOverLifetime <id>`, `addop SampleCurve <id>`.
 - `label <ctx> "<text>"` - a context's label. `title <ctx> "<text>"` - the title of the particle system the context
   belongs to (a spawner has a label only). A title belongs to the system's particle data: remove or relink a system's
   Update and Output before its Init, or later selectors no longer find the title.
@@ -120,9 +120,7 @@ n-th block with that name (0-based).
 - `setin <dst> <value>` - a value on an operator / block / context input slot (same dst syntax as `link2`).
   e.g. `setin Op:sub1.a 2.5`
 - `setting <ctx> ["<block>"] <name>=<value> ...` - model SETTINGS (not slots); enums by name, e.g. `blendMode=Additive`.
-  On an output also `shaderGraph=asset:<path.shadergraph>` (a Shader Graph output's shader),
-  `vfxSystemSortPriority=<n>` (its place in the effect's draw order) and `sort` / `sortMode` / `revertSorting`
-  ([Outputs](#outputs)).
+  On outputs it also sets a Shader Graph output's shader, the draw order and particle sorting ([Outputs](#outputs)).
 - `opsetting <OperatorType[#n]> name=value ...` - SETTINGS of an existing operator; a value may be `asset:<path>`.
   e.g. `opsetting Random[0] constant=false`
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
@@ -162,10 +160,9 @@ Capsule, Cylinder, Plane), which have no asset path.
 - `removeop <OperatorType[#n]|#id>` - delete an operator and its data links, then a UI sanitize (so it also leaves
   graph groups). e.g. `removeop Subtract`  |  `removeop Saturate#2`  |  `removeop #sub1`
 
-**Links**
+**Links** - quote a spec with spaces WHOLE: `"B:Init/Dust Spawn/_Center"`, not `B:Init/"Dust Spawn"/_Center`.
 - `link2 <src> <dst>` - link an output to an input. src: `P:<param>` | `O:<id>[.slot]`; dst: `Op:<id>.<slot>` |
-  `B:<ctx>/<block>/<slot>` | `C:<ctx>/<slot>` | `P:<output param>` (quote specs with spaces WHOLE). An `<id>` may also be
-  an existing operator's type: `O:Multiply`, `Op:Multiply#1.b`. Subgraph operator slot names are its exposed input and
+  `B:<ctx>/<block>/<slot>` | `C:<ctx>/<slot>` | `P:<output param>`. An `<id>` may also be an existing operator's type: `O:Multiply`, `Op:Multiply#1.b`. Subgraph operator slot names are its exposed input and
   output parameter names. Link into one component of a vector input with its sub-slot: `link2 O:age "C:Output@Spark/_Data.x"`.
   `P:<name>` as a DESTINATION is a subgraph's interface: a parameter with `isOutput == true` (made by `subparam out`)
   has no output slot, so an internal producer is linked into its `inputSlots[0]`; a non-output parameter is an error
@@ -175,7 +172,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 - `unlink <dst>` - remove the data links on that input (`VFXSlot.UnlinkAll`); errors if nothing is linked. `unlink <src>
   <dst>` removes only the link from that source; compound slots link per sub-slot (`arcSphere.sphere.center`), so pass
   the exact endpoint you linked. `unlink? ...` (same arguments) only logs `nothing linked` and goes on: use it to clean
-  up links that may or may not exist. Quote a spec with spaces WHOLE: `unlink? "B:Init/Dust Spawn/_Center"`.
+  up links that may or may not exist.
 
 **Custom HLSL** ([Custom HLSL](#custom-hlsl) says how to write it)
 - `hlsl <ctx> "<block name>" file=<path> function=<name> [relink=byname|none]` - add or update a Custom HLSL block using
@@ -229,7 +226,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 ### Spawning
 - **A Spawn context loops** over its `LoopDuration`: a `Single Burst` fires again each loop, refilling strips or adding
   particles. To play once: `setting Spawn loopDuration=Constant loopCount=Constant` and
-  `setctx Spawn LoopDuration=<s> LoopCount=1`. Each burst's `Delay` is its start (`"Single Burst#1"` picks the second).
+  `setctx Spawn LoopDuration=<s> LoopCount=1`. `"Single Burst#1"` selects the second burst.
 - **Its times count from the current loop's start.** `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is
   waited out before every loop, a burst's `Delay` counts from its loop's start, and the `SpawnState` operator's
   `SpawnTotalTime` does too. For a delay before the first loop only, feed `DelayBeforeLoop` delay x (1 - min(LoopIndex, 1))
@@ -258,10 +255,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   then at runtime "Kernel at index (0) is invalid").
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'" while the compile
-  report says success. Store it first ([Particles and attributes](#particles-and-attributes)), and take randomness as an
-  input. `stripIndex` is not writable at all.
+  report says success. Store it first ([Particles and attributes](#particles-and-attributes)).
 - **`scale` is variadic**: read and write `scaleX`, `scaleY`, `scaleZ`.
-- **Check with `gpucheck`** after `save`; its errors are also in `Logs/shadercompiler-*.log` (the effect name and "error").
 
 ### Outputs
 - **A Shader Graph is drawn by its own outputs**, `addvariant ctx "Output Particle|Shader Graph|Quad"` (or `|Mesh`); an
@@ -319,8 +314,7 @@ Capsule, Cylinder, Plane), which have no asset path.
   `FixOwnerOrder(path)` repairs the order.
 - **Particles simulate but nothing renders**: a disconnected Output gets its own empty particle data.
 - **Nothing spawns**: a slot value referencing the wrong asset (a mesh from another model, by its triangle count) kills
-  spawning silently. `describe` shows every slot value.
-- **A shader error the compile report does not show**: `gpucheck`, and `Logs/shadercompiler-*.log`.
+  spawning silently: check the slot values.
 - **An edit that does not stick**: the VFX editor keeps loaded graphs in memory. Editing the .vfx on disk does nothing
   until it reloads, and saving from the VFX window writes its in-memory version back. Edit through the ops, then save.
 - **The editor log** is `Logs/Editor.log`; a VFX import line saying "[static dependencies only]" compiled nothing.
@@ -346,5 +340,4 @@ For what no op covers, from code in this package:
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.
 - **This skill lives only here**, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
   describes, and fold what it teaches into the section where an agent needs it. A project loads it through a symbolic
-  link to this folder, `.claude/skills/vfx-graph`, kept in its repository: a clone needs git's `core.symlinks` on and,
-  on Windows, Developer Mode, or the link is a plain file.
+  link to this folder, `.claude/skills/vfx-graph`, kept in its repository.
