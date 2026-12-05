@@ -291,8 +291,9 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Such an output passes its shader only uv0.xy and a white vertex colour from a quad**, and the mesh's own attributes
   from a mesh. Anything else per particle goes in through those inputs: link an operator into the input, or into one
   component of it.
-- **No Shader Graph keyword is exposed**: the imported shader lists properties only, so a keyword stays off. Use a copy
-  of the Shader Graph with the keyword's branch built in.
+- **A Shader Graph keyword becomes an input of the output** (a bool, or an enum, named by its display name) only when it
+  is exposed and in a Blackboard category; a graph of an older format has none until its Blackboard opens. A constant
+  input builds only that variant.
 - **A Color input takes linear values** and passes them to the shader as they are; a material colour is stored gamma
   (`Color.linear` converts it).
 - **Draw order between the outputs of one effect** is the asset's Output Render Order: each output's
