@@ -75,8 +75,7 @@ n-th block with that name (0-based).
 - `open <path.vfx>` - target an existing graph.
 - `newsubgraph <operator|block> <path>` - create and save an empty `.vfxoperator` / `.vfxblock` and make it the
   current target, making its folder if it is missing. The extension must match and the file must not exist; a block
-  also gets its required
-  `VFXBlockSubgraphContext`. e.g. `newsubgraph block Assets/VFX/SpawnShape.vfxblock`
+  also gets its required `VFXBlockSubgraphContext`. e.g. `newsubgraph block Assets/VFX/SpawnShape.vfxblock`
 - `save` / `compile` / `describe` - save; print a Runtime-mode compile report (systems compiled, and every model
   validation error as `INVALID [...]`, the badges the graph window shows); print a Describe dump into the report.
   Subgraph nodes include their `m_Subgraph` asset path. An input fed by a parameter shows `<- P:<name>` (the `link2`
