@@ -241,6 +241,10 @@ before building a new effect.
 components show what the imported asset really contains. `aliveCount` reads back from the GPU: 0 in Edit mode means nothing.
 `GetSpawnSystemInfo(nameID)` reads a spawner's state on the CPU at once: loop state and index, this frame's spawn count,
 time in the loop. Read it every frame of a Play-mode eval stepped at a fixed `Time.captureFramerate` to measure emission.
+`VFXManager.GetBatchedEffectInfo(asset)` gives a graph's instancing batches; `ProfilerRecorder` on `ProfilerCategory.Render`
+"Draw Calls Count" and "SetPass Calls Count" the draw cost. Measured: 24 instances of one graph stayed one batch, one draw
+call each and one SetPass call in all, whether their exposed values were the same or each had a float or texture of its
+own, set before or after they started.
 
 ## Lessons
 - A `set` on a whole compound slot can report success and change nothing, with only an exception in the console:
