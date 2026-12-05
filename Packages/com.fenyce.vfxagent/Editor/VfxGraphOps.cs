@@ -3,12 +3,13 @@
 // then poll for the report file (the work runs on a later editor tick: compiles take > 5 s; a late report:
 // VfxGraphTool.RunPendingJobs() runs it now; short scripts: VfxGraphOps.Apply(script) synchronously).
 // A failing line stops the script and rolls the graph back to the last checkpoint (after copy/open/newsubgraph/save),
-// so partial edits never stay in memory.
+// so partial edits never stay in memory; so do edits a script makes after its last save (the report says so).
+// Refused during Play mode.
 //
 // Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
 // Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
 // or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name.
-//   copy <src.vfx> <dst.vfx>                 copy (replacing dst) and make dst the target
+//   copy <src.vfx> <dst.vfx>                 copy and make dst the target; an existing dst keeps its GUID (and every reference to it)
 //   open <path.vfx>                          target an existing graph
 //   newsubgraph <operator|block> <path>      create an empty .vfxoperator/.vfxblock and make it the target (block gets its VFXBlockSubgraphContext)
 //   subparam <in|out> <type> "<name>" [default]   add an exposed input or isOutput interface parameter in the current graph
@@ -19,13 +20,17 @@
 //   setop <OperatorType>[#n] <slot>=<value> ...  operator input values (first, or n-th, operator of that type)
 //   Slot names may be dotted sub-slot paths: arcSphere.sphere.center (unnamed top slot: .center)
 //   setting <ctx> ["<block>"] <name>=<value> ...  model settings (not slots): enums by name, e.g. blendMode=Additive
+//                            shaderGraph=asset:<path.shadergraph> gives a Shader Graph output its shader (its properties become inputs);
+//                            vfxSystemSortPriority=<n> is the output's place in the effect's draw order (lowest first)
+//   label <ctx> "<text>"     a context's label (selects it as <Kind>@<text>)
+//   title <ctx> "<text>"     the title of the particle system a context belongs to (selects its contexts as <Kind>@<text>)
 //   param <float|int|bool|vector3|vector4|color|mesh|texture2d|gradient|curve|skinnedmesh|transform|graphicsbuffer> "<name>" [value]   create or update an exposed parameter
 //                            (vector4/color values: (r,g,b,a) or (r,g,b) with a=1; HDR > 1 allowed)
 //                            (graphicsbuffer: set from C# with VisualEffect.SetGraphicsBuffer; read it in Custom HLSL as StructuredBuffer<T>)
 //   addblock <ctx> <BlockType> [setting=value ...]   append a new block (e.g. PositionMesh sourceMesh=SkinnedMeshRenderer)
 //   addctx <ContextType> <id> [setting=value ...]   new context, e.g. VFXLitPlanarPrimitiveOutput uvMode=Flipbook blendMode=Opaque; select it as #<id> in later lines
 //   linkflow <fromCtx> <toCtx>   flow link (Update -> new Output); unlinkflow <fromCtx> <toCtx>   remove that flow link
-//   removectx <ctx>   delete a context (unlinks its flow and data links first)
+//   removectx <ctx>   delete a context (unlinks its flow and data links, its blocks' too, first)
 //   opsetting <OperatorType[#n]> name=value ...   settings of an existing operator (value may be asset:<path>)
 //   addop <OperatorType> <id> [setting=value ...]   new operator (Random seed=PerParticle constant=true, Subtract, Divide, Saturate, OneMinus, Multiply, ...)
 //   removeop <OperatorType[#n]|#id>   delete an operator (unlinks its data links, then cleans UI groups)
@@ -54,7 +59,7 @@
 //   paramprune [disabled]   delete input parameters linked to nothing (disabled: also those that only feed disabled blocks)
 //   save   |   compile   |   describe
 //   gpucheck   compile the graph and report the GPU shader errors of its compute kernels (they never reach the compile report)
-// Values: 0.3  12  true  (0,-4,0)  asset:Assets/x.png  aabox(cx,cy,cz;sx,sy,sz)  gradient:white-fade
+// Values: 0.3  12  true  (0,-4,0)  asset:Assets/x.png  builtin:Quad  aabox(cx,cy,cz;sx,sy,sz)  gradient:white-fade
 //         curve:0=1;0.7=0.5;1=0  (AnimationCurve keys time=value, smoothed)
 using System;
 using System.Collections.Generic;
@@ -76,6 +81,7 @@ public static class VfxGraphOps
     /// Runs the script synchronously; stops at the first failing line and reports it.
     public static string Apply(string script)
     {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return "refused: the editor is in Play mode; apply once Play has stopped";
         var log = new StringBuilder();
         VFXGraph g = null; string path = null; bool dirty = false;
         object snapshot = null; string snapshotAt = null;   // g.Backup() at the last copy/open/newsubgraph/save (transaction rollback point)
@@ -93,8 +99,12 @@ public static class VfxGraphOps
                 switch (t[0])
                 {
                     case "copy":
-                        if (AssetDatabase.LoadMainAssetAtPath(t[2]) != null) AssetDatabase.DeleteAsset(t[2]);
-                        if (!AssetDatabase.CopyAsset(t[1], t[2])) throw new Exception("copy failed");
+                        if (AssetDatabase.LoadMainAssetAtPath(t[2]) != null)
+                        {   // over an existing asset: replace its contents, so its GUID and every reference to it stay
+                            System.IO.File.Copy(FileUtil.GetPhysicalPath(t[1]), FileUtil.GetPhysicalPath(t[2]), true);
+                            AssetDatabase.ImportAsset(t[2], ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                        }
+                        else if (!AssetDatabase.CopyAsset(t[1], t[2])) throw new Exception("copy failed");
                         path = t[2]; g = VfxGraphTool.LoadGraph(path);
                         snapshot = g.Backup(); snapshotAt = $"before line {lineNo + 1}";
                         log.AppendLine($"{lineNo}: copied -> {path}"); break;
@@ -167,13 +177,25 @@ public static class VfxGraphOps
                         to.UnlinkFrom(from); dirty = true;
                         log.AppendLine($"{lineNo}: unlinked flow {t[1]} -> {t[2]}"); break;
                     }
+                    case "label":   // label <ctx> "<text>"   a context's label
+                    {
+                        var c = Ctx(g, t[1]); c.label = t[2]; c.Invalidate(VFXModel.InvalidationCause.kUIChanged); dirty = true;
+                        log.AppendLine($"{lineNo}: label {t[1]} = '{t[2]}'"); break;
+                    }
+                    case "title":   // title <ctx> "<text>"   the title of the particle system the context belongs to
+                    {
+                        var c = Ctx(g, t[1]);
+                        if (!(c.GetData() is VFXDataParticle dp)) throw new Exception($"{t[1]} belongs to no particle system (a spawner has a label only)");
+                        dp.title = t[2]; c.Invalidate(VFXModel.InvalidationCause.kUIChanged); dirty = true;
+                        log.AppendLine($"{lineNo}: title of {t[1]}'s system = '{t[2]}'"); break;
+                    }
                     case "removeblock":
                     {
-                        var b = Block(g, t[1], t[2]); var bn = b.name; ((VFXContext)b.GetParent()).RemoveChild(b); dirty = true; log.AppendLine($"{lineNo}: removed block '{bn}' from {t[1]}"); break;
+                        var b = Block(g, t[1], t[2]); var bn = b.name; UnlinkData(b); ((VFXContext)b.GetParent()).RemoveChild(b); dirty = true; log.AppendLine($"{lineNo}: removed block '{bn}' from {t[1]}"); break;
                     }
                     case "removectx":   // removectx <ctx>   delete a context (flow links are pruned first, then model-level removal)
                     {
-                        var c = Ctx(g, t[1]); c.UnlinkAll(); VFXModel.RemoveModel(c); g.UIInfos.Sanitize(g); dirty = true;
+                        var c = Ctx(g, t[1]); c.UnlinkAll(); UnlinkData(c); VFXModel.RemoveModel(c); g.UIInfos.Sanitize(g); dirty = true;
                         log.AppendLine($"{lineNo}: removed context {t[1]}"); break;
                     }
                     case "opsetting":   // opsetting <OperatorType[#n]> name=value ...   settings of an existing operator (asset:<path> allowed, e.g. a point cache)
@@ -658,7 +680,23 @@ public static class VfxGraphOps
                 return log.ToString();
             }
         }
+        if (dirty && g != null && snapshot != null)
+        {   // left in memory, they would be written by the next script that saves this graph
+            g.Restore(snapshot);
+            g.PrepareGraph(); g.UpdateSubAssets(); EditorUtility.SetDirty(g);
+            log.AppendLine($"unsaved edits discarded: the script did not save after them; the graph is as it was {snapshotAt}");
+        }
         return log.ToString();
+    }
+
+    // Removes every data link into or out of a context or block (a context's blocks too): removing the model alone left
+    // the links of its slots on the parameters and operators that fed them, so paramprune saw those as still in use.
+    static void UnlinkData(VFXModel m)
+    {
+        if (m is IVFXSlotContainer sc)
+            foreach (var slot in sc.inputSlots.Concat(sc.outputSlots)) slot.UnlinkAll(true);
+        if (m is VFXContext c)
+            foreach (var b in c.children) UnlinkData(b);
     }
 
     // type by name among ALL loaded assemblies (HDRP outputs live in the HDRP editor assembly, not in the VFX package)
@@ -925,7 +963,13 @@ public static class VfxGraphOps
     {
         int eq = kv.IndexOf('=');
         var slot = VfxGraphTool.Input(m, kv.Substring(0, eq));
-        slot.value = ParseValue(kv.Substring(eq + 1), slot.property.type);
+        var before = slot.value;
+        var value = ParseValue(kv.Substring(eq + 1), slot.property.type);
+        slot.value = value;
+        // the slot's setter can refuse a value with only an exception in the console: never let that pass silently
+        if (value is ValueType && !Equals(value, before) && Equals(slot.value, before))
+            throw new Exception($"'{kv.Substring(0, eq)}' did not take {kv.Substring(eq + 1)}" +
+                (slot.children.Any() ? $"; sub-slots: [{string.Join(", ", slot.children.Select(x => x.property.name))}]" : ""));
     }
 
     static Type ParamType(string s) => s switch
@@ -959,6 +1003,7 @@ public static class VfxGraphOps
     static void ApplySetting(VFXModel m, string kv)
     {
         int eq = kv.IndexOf('='); string n = kv.Substring(0, eq), v = kv.Substring(eq + 1);
+        if (n == "shaderGraph" && m is VFXAbstractComposedParticleOutput) { SetShaderGraph(m, v); return; }
         FieldInfo f = null;
         for (var ty = m.GetType(); f == null && ty != null; ty = ty.BaseType) f = ty.GetField(n, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         VFXModel target = m;
@@ -974,6 +1019,7 @@ public static class VfxGraphOps
             var ap = v.Substring(6);
             val = AssetDatabase.LoadAllAssetsAtPath(ap).FirstOrDefault(o => f.FieldType.IsInstanceOfType(o)) ?? throw new Exception($"no {f.FieldType.Name} in {ap}");
         }
+        else if (v.StartsWith("builtin:")) val = BuiltIn(v.Substring(8), f.FieldType);
         else if (f.FieldType.IsEnum) val = Enum.Parse(f.FieldType, v);
         else if (f.FieldType == typeof(Vector2)) { var xy = v.Trim('(', ')').Split(','); val = new Vector2(float.Parse(xy[0], CultureInfo.InvariantCulture), float.Parse(xy[1], CultureInfo.InvariantCulture)); }
         else val = Convert.ChangeType(v, f.FieldType, CultureInfo.InvariantCulture);
@@ -981,6 +1027,29 @@ public static class VfxGraphOps
     }
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    // A Shader Graph output keeps its shader in its shading trait, which no setting field reaches.
+    static void SetShaderGraph(VFXModel output, string v)
+    {
+        if (!v.StartsWith("asset:")) throw new Exception("shaderGraph takes asset:<path to a .shadergraph>");
+        var ap = v.Substring(6);
+        var sg = AssetDatabase.LoadAllAssetsAtPath(ap).FirstOrDefault(o => o != null && o.GetType().Name == "ShaderGraphVfxAsset")
+            ?? throw new Exception($"no VFX Graph shader in {ap}: is the Shader Graph's VFX Graph support on?");
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var shading = typeof(VFXAbstractComposedParticleOutput).GetField("m_Shading", any).GetValue(output);
+        shading.GetType().GetField("shaderGraph", any).SetValue(shading, sg);
+        output.Invalidate(VFXModel.InvalidationCause.kSettingChanged);
+        output.GetType().GetMethods(any).First(mm => mm.Name == "ResyncSlots" && mm.GetParameters().Length == 1).Invoke(output, new object[] { true });
+    }
+
+    // builtin:<Name> - one of Unity's built-in meshes (Quad, Cube, Sphere, Capsule, Cylinder, Plane), which have no asset path.
+    static UnityEngine.Object BuiltIn(string name, Type type)
+    {
+        var t = type == null || !typeof(UnityEngine.Object).IsAssignableFrom(type) || type == typeof(UnityEngine.Object) ? typeof(Mesh) : type;
+        UnityEngine.Object o = null;
+        try { o = Resources.GetBuiltinResource(t, name.Contains(".") ? name : name + ".fbx"); } catch (Exception) { }
+        return o != null ? o : throw new Exception($"no built-in {t.Name} '{name}' (meshes: Quad, Cube, Sphere, Capsule, Cylinder, Plane)");
+    }
 
     static object ParseValue(string v, Type type)
     {
@@ -990,6 +1059,7 @@ public static class VfxGraphOps
             var objs = AssetDatabase.LoadAllAssetsAtPath(p);
             return objs.FirstOrDefault(o => type.IsInstanceOfType(o)) ?? throw new Exception($"no {type.Name} in {p}");
         }
+        if (v.StartsWith("builtin:")) return BuiltIn(v.Substring(8), type);
         if (type != null && type.Name == "FlipBook")   // (columns,rows)
         {
             var xy = v.Trim('(', ')').Split(','); object fb = Activator.CreateInstance(type);
@@ -1032,7 +1102,13 @@ public static class VfxGraphOps
         if (type == typeof(int)) return int.Parse(v, Inv);
         if (type == typeof(uint)) return uint.Parse(v, Inv);
         if (type == typeof(bool)) return bool.Parse(v);
-        if (type == typeof(Vector3) || type.Name == "Position" || type.Name == "Vector" || type.Name == "DirectionType") return Vec(v.Trim('(', ')'));
+        if (type == typeof(Vector3)) return Vec(v.Trim('(', ')'));
+        if (type.Name == "Position" || type.Name == "Vector" || type.Name == "DirectionType")
+        {   // a slot of one of these types takes the struct; a bare Vector3 was refused with only a console exception
+            var o = Activator.CreateInstance(type);
+            type.GetFields(BindingFlags.Instance | BindingFlags.Public).First(fi => fi.FieldType == typeof(Vector3)).SetValue(o, Vec(v.Trim('(', ')')));
+            return o;
+        }
         if (type == typeof(Vector2)) { var f = v.Trim('(', ')').Split(','); return new Vector2(float.Parse(f[0], Inv), float.Parse(f[1], Inv)); }
         if (type == typeof(Vector4) || type == typeof(Color))   // (r,g,b,a) or (r,g,b) -> a=1; HDR > 1 kept
         {

@@ -4,6 +4,32 @@ All notable changes to this package are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the version follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-05
+
+Gaps that made an agent work around the tool, fixed, and the skill rewritten as one guide.
+
+### Added
+- `label <ctx> "<text>"` and `title <ctx> "<text>"`: a context's label and its particle system's title, so later
+  scripts can select contexts a script made.
+- `setting <out> shaderGraph=asset:<path.shadergraph>`: a Shader Graph output's shader, kept in its shading trait.
+- `builtin:<Name>` values: Unity's built-in meshes (Quad, Cube, Sphere, Capsule, Cylinder, Plane).
+- Self-test cases for every fix below, and for `setting <out> vfxSystemSortPriority=<n>` (an output's draw order).
+
+### Fixed
+- `set` / `setctx` / `setop` / `setin` on a position, vector or direction slot: the whole value was refused with only a
+  console exception. It now takes; any value a slot does not take stops the script, naming its sub-slots.
+- `copy` over an existing graph replaces its contents and keeps its GUID, instead of a new asset that broke every
+  reference to it.
+- Edits a script makes after its last `save` are discarded when it ends (and reported), instead of staying in memory
+  for the next script's save to write.
+- `removectx` and `removeblock` unlink their blocks' data links, so `paramprune` straight after them finds the
+  parameters they left unused.
+- `Apply` refuses to run during Play mode.
+
+### Changed
+- The vfx-graph skill reads as one guide: how to work, the op reference, then building an effect by stage, runtime,
+  and what to check when something is wrong, with no separate lessons list.
+
 ## [0.1.3] - 2026-11-18
 
 Lessons from a particle lab in a real project (a 4M-particle GPU dust field with emergent filaments, touch ripples,

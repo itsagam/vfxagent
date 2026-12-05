@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEditor;
+using UnityEditor.VFX;
 using UnityEngine;
 using UnityEngine.VFX;
 
@@ -172,6 +174,48 @@ public static class VfxSelfTest
             "link2 P:K Op:m1.a", "setin Op:m1.b 5", "link2 O:m1 Op:a1.a", "setin Op:a1.b 10",
             "link2 O:a1 \"B:Spawn/Constant Spawn Rate/Rate\"", $"tosubgraph {convSub} O:m1 O:a1", "save");
 
+        // the fixes of 0.1.4: each case checks what used to go wrong silently
+        string fix = Root + "Fixes.vfx", fix2 = Root + "Fixes2.vfx", keepA = Root + "KeepA.vfx", keepB = Root + "KeepB.vfx";
+        var fixes = new List<Case>
+        {
+            C("set_compound_slot", S($"copy {Src} {fix}", "addblock Update Gravity", "set Update \"Gravity\" Force=(0,-4,0)", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "-4.00")),
+            C("label_and_title", S($"open {fix}", "label Output \"Glow out\"", "title Init \"Glow\"",
+                    "setting \"Output@Glow out\" sort=Off", "setting Init@Glow capacity=64", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "\"Glow out\"")),
+            C("render_order_setting", S($"open {fix}", "setting Output vfxSystemSortPriority=2", "save"),
+                Log("ERROR", not: true)),
+            C("builtin_mesh", S($"open {fix}", "addctx VFXMeshOutput mo", "linkflow Update #mo", "setctx #mo mesh=builtin:Sphere", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "Mesh'pSphere1'")),   // the built-in Sphere's mesh name; the output's default mesh is the Cube
+            C("unsaved_edits_discarded", S($"open {fix}", "param float \"Probe\" 1"),
+                Log("unsaved edits discarded"),
+                Desc(fix, "'Probe'", not: true)),
+            C("remove_then_prune", S($"copy {Src} {fix2}", "param float \"Orphan\" 1", "link \"Orphan\" Spawn \"Constant Spawn Rate\" Rate",
+                    "removectx Spawn", "paramprune", "save"),
+                Log("removed 1 parameter(s): 'Orphan'")),
+            new Case { Name = "copy_keeps_guid", Code = () =>
+                {
+                    var log = VfxGraphOps.Apply(S($"copy {Src} {keepA}", "addctx VFXBasicSpawner extra", "save", $"copy {Src} {keepB}", "save"));
+                    string guid = AssetDatabase.AssetPathToGUID(keepB);
+                    log += VfxGraphOps.Apply(S($"copy {keepA} {keepB}", "save"));
+                    int Spawners(string p) => VfxGraphTool.LoadGraph(p).children.OfType<VFXBasicSpawner>().Count();
+                    return log + "\n" + $"copy over: guid kept={guid == AssetDatabase.AssetPathToGUID(keepB)} content replaced={Spawners(keepB) == Spawners(keepA)}";
+                },
+                Checks = new[] { Log("guid kept=True content replaced=True") } },
+        };
+        // a Shader Graph with VFX Graph support, if the project has one, to check the shaderGraph setting
+        string vfxShader = AssetDatabase.FindAssets("t:Shader").Select(AssetDatabase.GUIDToAssetPath)
+            .Where(x => x.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(x => AssetDatabase.LoadAllAssetsAtPath(x).Any(o => o != null && o.GetType().Name == "ShaderGraphVfxAsset"));
+        if (vfxShader != null)
+            fixes.Add(C("shadergraph_output", S($"open {fix}", "addvariant ctx \"Output Particle|Shader Graph|Quad\" sgo", "linkflow Update #sgo",
+                    $"setting #sgo shaderGraph=asset:{vfxShader}", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "shaderGraph=ShaderGraphVfxAsset")));
+
         return new[]
         {
             C("param_color_vector4", S($"copy {Src} {colors}", "param color \"Tint\" (2,0.5,0.25,1)", "param vector4 \"V\" (1,2,3)",
@@ -293,7 +337,7 @@ public static class VfxSelfTest
                     finally { UnityEngine.Object.DestroyImmediate(go); }
                 },
                 Checks = new[] { Log("set=7 dropped=120 after=7") } }
-        };
+        }.Concat(fixes).ToArray();
     }
 
     static string S(params string[] lines) => string.Join("\n", lines);
