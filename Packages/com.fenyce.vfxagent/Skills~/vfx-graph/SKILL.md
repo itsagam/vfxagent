@@ -235,11 +235,14 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **A Spawn context loops** over its `LoopDuration`: a `Single Burst` fires again each loop, refilling strips or adding
   particles. To play once: `setting Spawn loopDuration=Constant loopCount=Constant` and
   `setctx Spawn LoopDuration=<s> LoopCount=1`. `"Single Burst#1"` selects the second burst.
-- **Its times count from the current loop's start.** `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is
-  waited out before every loop, a burst's `Delay` counts from its loop's start, and the `SpawnState` operator's
-  `SpawnTotalTime` does too. For a delay before the first loop only, feed `DelayBeforeLoop` delay x (1 - min(LoopIndex, 1))
-  from `addop SpawnState`. A rate that follows a curve along the loop: `SampleCurve` at `SpawnTotalTime / LoopDuration`,
-  into `Constant Spawn Rate`'s `Rate`. The frame a loop changes state spawns nothing.
+- **Its times count from the current loop's start,** which is 0 on the spawner's first frame and restarts at 0 when
+  `DelayBeforeLoop` or a loop ends, losing the rest of that frame: a looping spawner falls behind every loop, and a burst
+  after a delay comes a frame late (measured). `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is waited out
+  before every loop; a burst's `Delay` and the `SpawnState` operator's `SpawnTotalTime` count from its loop's start. For
+  a delay before the first loop only, or loops that keep time, use one endless loop (`setting Spawn
+  loopDuration=Infinite`): a `Periodic Burst` (`addblock <ctx> VFXSpawnerBurst repeat=Periodic`) fires every `Delay` from
+  its start without drifting. A rate that follows a curve along a loop: `SampleCurve` at `SpawnTotalTime / LoopDuration`
+  (in an endless loop, `Fractional` of `SpawnTotalTime` / the loop's length), into `Constant Spawn Rate`'s `Rate`.
 - **Re-init from C# when a data size changes** (a burst count that depends on runtime data).
 - **A burst's count can be random**: `addblock <spawn> VFXSpawnerBurst spawnMode=Random`, then `Count=(least,most)`. The
   spawn count keeps its fraction from one burst to the next, so it averages (least + most) / 2.
@@ -324,7 +327,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   `GetParticleSystemInfo(name).aliveCount`, which reads back from the GPU (0 in Edit mode means nothing).
 - **Emission, measured**: `GetSpawnSystemInfo(nameID)` reads a spawner's state on the CPU at once (loop state and index,
   this frame's spawn count, time in the loop); read it every frame of a Play-mode eval stepped at a fixed
-  `Time.captureFramerate`.
+  `Time.captureFramerate`. Read only names `GetSpawnSystemNames` lists: reading another crashes the editor, and a
+  spawner whose systems draw nothing is compiled out.
 - **Draw cost, measured**: `VFXManager.GetBatchedEffectInfo(asset)` gives a graph's instancing batches; `ProfilerRecorder`
   on `ProfilerCategory.Render` "Draw Calls Count" and "SetPass Calls Count" the draw cost. Copies of one graph stay one
   batch, and add no SetPass calls, whatever their exposed values. A texture that differs between copies can add draw

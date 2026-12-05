@@ -8,7 +8,7 @@
 //
 // Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
 // Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
-// or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name.
+// or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name, or #<id> for one addblock ... as=<id> made.
 //   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it),
 //                                            and gets its original file back unless the script saves after the copy
 //   open <path.vfx>                          target an existing graph
@@ -28,7 +28,7 @@
 //   param <float|int|bool|vector3|vector4|color|mesh|texture2d|gradient|curve|skinnedmesh|transform|graphicsbuffer> "<name>" [value]   create or update an exposed parameter
 //                            (vector4/color values: (r,g,b,a) or (r,g,b) with a=1; HDR > 1 allowed)
 //                            (graphicsbuffer: set from C# with VisualEffect.SetGraphicsBuffer; read it in Custom HLSL as StructuredBuffer<T>)
-//   addblock <ctx> <BlockType> [setting=value ...]   append a new block (e.g. PositionMesh sourceMesh=SkinnedMeshRenderer)
+//   addblock <ctx> <BlockType> [setting=value ...] [as=<id>]   append a new block (e.g. PositionMesh sourceMesh=SkinnedMeshRenderer); select it as #<id> later in the script
 //   addctx <ContextType> <id> [setting=value ...]   new context, e.g. VFXLitPlanarPrimitiveOutput uvMode=Flipbook blendMode=Opaque; select it as #<id> in later lines
 //   linkflow <fromCtx> <toCtx>   flow link (Update -> new Output); unlinkflow <fromCtx> <toCtx>   remove that flow link
 //   removectx <ctx>   delete a context (unlinks its flow and data links, its blocks' too, first)
@@ -61,7 +61,7 @@
 //   save   |   compile   |   describe
 //   gpucheck   compile the graph and report the GPU shader errors of its compute kernels (they never reach the compile report)
 // Values: 0.3  12  true  (0,-4,0)  asset:Assets/x.png  builtin:Quad  aabox(cx,cy,cz;sx,sy,sz)  gradient:white-fade
-//         curve:0=1;0.7=0.5;1=0  (AnimationCurve keys time=value, smoothed)
+//         curve:0=1;0.7=0.5;1=0  (AnimationCurve keys time=value, smoothed; time=value/in/out keeps those tangents, /inWeight/outWeight weights them)
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -88,7 +88,7 @@ public static class VfxGraphOps
         object snapshot = null; string snapshotAt = null;   // g.Backup() at the last copy/open/newsubgraph/save (transaction rollback point)
         var replaced = new Dictionary<string, byte[]>();     // graphs copied over and not saved since -> their original files
         var ops = new Dictionary<string, IVFXSlotContainer>();   // operator ids made by addop/addsubgraph op in this script
-        s_NewCtx.Clear();
+        s_NewCtx.Clear(); s_NewBlock.Clear();
         int lineNo = 0;
         foreach (var raw in script.Split('\n'))
         {
@@ -450,13 +450,17 @@ public static class VfxGraphOps
                         s.space = (UnityEngine.VFX.VFXSpace)Enum.Parse(typeof(UnityEngine.VFX.VFXSpace), t[4]);
                         dirty = true; log.AppendLine($"{lineNo}: space {t[1]} '{t[2]}'.{t[3]} = {s.space}"); break;
                     }
-                    case "addblock":   // addblock <ctx> <BlockType> [setting=value ...]   appended at the end of the context
+                    case "addblock":   // addblock <ctx> <BlockType> [setting=value ...] [as=<id>]   appended at the end of the context
                     {
                         var c = Ctx(g, t[1]);
                         var type = FindType(t[2], typeof(VFXBlock)) ?? throw new Exception("no block type " + t[2]);
                         var b = (VFXBlock)ScriptableObject.CreateInstance(type);
-                        foreach (var kv in t.Skip(3)) ApplySetting(b, kv);   // settings first: they decide the block's slots
+                        string id = null;
+                        foreach (var kv in t.Skip(3))   // settings first: they decide the block's slots
+                            if (kv.StartsWith("as=")) id = kv.Substring(3).TrimStart('#'); else ApplySetting(b, kv);
+                        if (id != null && s_NewBlock.ContainsKey(id)) throw new Exception("block id #" + id + " is taken");
                         c.AddChild(b);
+                        if (id != null) s_NewBlock[id] = b;
                         dirty = true; log.AppendLine($"{lineNo}: added block '{b.name}' to {t[1]}"); break;
                     }
                     case "param":
@@ -870,6 +874,7 @@ public static class VfxGraphOps
     // ---- selectors ----
 
     static readonly Dictionary<string, VFXContext> s_NewCtx = new Dictionary<string, VFXContext>();   // addctx/addsubgraph ctx/clippaste ids, cleared per Apply
+    static readonly Dictionary<string, VFXBlock> s_NewBlock = new Dictionary<string, VFXBlock>();   // addblock ... as=<id> ids, cleared per Apply
     static VfxClipboard.Snapshot s_Clipboard;   // clipcopy/clippaste clipboard: static so it survives open and Apply calls
 
     static VFXContext Ctx(VFXGraph g, string sel)
@@ -903,6 +908,9 @@ public static class VfxGraphOps
     static VFXBlock Block(VFXGraph g, string ctx, string name)
     {
         var c = Ctx(g, ctx);
+        if (name.StartsWith("#"))   // #<id>: the block an addblock ... as=<id> line of this script made
+            return s_NewBlock.TryGetValue(name.Substring(1), out var made) && c.children.Contains(made) ? made
+                : throw new Exception($"no block {name} in {ctx} (ids: {string.Join(", ", s_NewBlock.Keys)})");
         int n = 0, hash = name.LastIndexOf('#');
         if (hash > 0 && int.TryParse(name.Substring(hash + 1), out var k)) { n = k; name = name.Substring(0, hash); }
         var matches = c.children.Where(b => b.name == name).ToList();
@@ -1138,12 +1146,12 @@ public static class VfxGraphOps
                        keys.Select(k => new GradientAlphaKey(k.c.Length > 3 ? k.c[3] : 1f, k.t)).ToArray());
             return gr;
         }
-        if (v.StartsWith("curve:"))   // curve:time=value;time=value  (smooth keys)
+        if (v.StartsWith("curve:"))   // curve:time=value;time=value/in/out[/inWeight/outWeight]  (smoothed keys; given tangents kept)
         {
-            var keys = v.Substring(6).Split(';').Select(k => k.Split('='))
-                        .Select(k => new Keyframe(float.Parse(k[0], Inv), float.Parse(k[1], Inv))).ToArray();
-            var c = new AnimationCurve(keys);
-            for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
+            var keys = v.Substring(6).Split(';').Select(k => k.Split('=')).Select(k => (t: float.Parse(k[0], Inv), f: k[1].Split('/').Select(x => float.Parse(x, Inv)).ToArray())).ToList();
+            var c = new AnimationCurve(keys.Select(k => k.f.Length == 5 ? new Keyframe(k.t, k.f[0], k.f[1], k.f[2], k.f[3], k.f[4]) { weightedMode = WeightedMode.Both }
+                : k.f.Length == 3 ? new Keyframe(k.t, k.f[0], k.f[1], k.f[2]) : new Keyframe(k.t, k.f[0])).ToArray());
+            for (int i = 0; i < c.length; i++) if (keys[i].f.Length == 1) c.SmoothTangents(i, 0f);
             return c;
         }
         if (type == typeof(float)) return float.Parse(v, Inv);
