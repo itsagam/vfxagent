@@ -270,7 +270,7 @@ Capsule, Cylinder, Plane), which have no asset path.
   `param graphicsbuffer` + `VisualEffect.SetGraphicsBuffer` and a `StructuredBuffer<T>` HLSL parameter.
 
 ### Custom HLSL
-- **One function per .hlsl file** (e.g. `Assets/VFX/MyEffect.hlsl`), referenced by the block: every block includes the
+- **One function per .hlsl file, unless all its functions touch only attributes every system using it stores** (e.g. `Assets/VFX/MyEffect.hlsl`), referenced by the block: every block includes the
   WHOLE file in its own context, so a second function that touches an attribute that context does not store breaks
   the other block's GPU compile ("invalid subscript").
 - **No apostrophes anywhere in VFX HLSL, comments included**: the generator breaks ("syntax error: unexpected token 's'",
