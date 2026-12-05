@@ -1,29 +1,34 @@
 ---
 name: vfx-graph
-description: Inspect, diagnose, fix and author Unity VFX Graph (.vfx) assets in this project through the VFX Graph package's own editor API (VfxGraphTool), driven from `unity command eval`. Use for any VFX Graph work - "particles don't show", compile problems, building or editing graphs. Never hand-edit .vfx YAML.
+description: Inspect, diagnose, fix and author Unity VFX Graph (.vfx) assets in this project through the VFX Graph package's own editor API (VfxGraphTool), driven from `unity command script eval`. Use for any VFX Graph work - "particles don't show", compile problems, building or editing graphs. Never hand-edit .vfx YAML.
 ---
 
 # VFX Graph via VfxGraphTool
 
-`Packages/com.fenyce.vfxagent/Editor/` holds an editor-only assembly named **`Unity.Testing.VisualEffectGraph.Editor`**.
+A project loads vfxagent from a clone of its repository (a git submodule, say), through
+`"com.fenyce.vfxagent": "file:<clone>/Packages/com.fenyce.vfxagent"` in `Packages/manifest.json`, so the package can be
+changed in place; installed as a git package instead, it is a read-only copy in `Library/PackageCache/`. Its `Editor/`
+holds an editor-only assembly named **`Unity.Testing.VisualEffectGraph.Editor`**.
 That name is in the VFX Graph package's `InternalsVisibleTo` list (`com.unity.visualeffectgraph/Editor/PackageInfo.cs`),
 so `VfxGraphTool` can use the package's internal editor API (VFXGraph, VFXContext, VFXBlock, VFXSlot, VFXParameter,
-compile, error reporter) - the same API the VFX Graph window uses. Code run directly by `unity command eval` can NOT
-see those internals: put anything that needs them into `VfxGraphTool.cs`, recompile (`AssetDatabase.Refresh()` via
-eval - `unity recompile` fails here), then call it.
+compile, error reporter) - the same API the VFX Graph window uses. Code run directly by `unity command script eval` can NOT
+see those internals: an op the package lacks belongs in the package (`VfxGraphOps.cs`, `VfxGraphTool.cs`).
 
 Engine-internal types are not visible even to this assembly (VisualEffectResource, VisualEffectObject,
 VFXCompilationMode, VisualEffectAssetDesc): reach them through reflection (see LoadGraph, CompileReportToFile).
 
-## After changing the tool
-Run `VfxSelfTest.Run(@"<report path>")` and require `69/69` (or the current total) before using the changed tool.
-Run `VfxCoverage.Run` after library-related changes.
+## Changing vfxagent, or updating it or VFX Graph
+After a change, run `VfxSelfTest.Run(@"<report path>")` and require every check to pass (`69/69`, or the current
+total), and `VfxCoverage.Run`. A lesson that only works around a gap in the tool goes once the tool is fixed.
+This skill lives only here, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
+describes. A project loads it through a stub `.claude/skills/vfx-graph/SKILL.md` that only says where it is.
 
-## Calls (from `unity command eval ... --result-only '<code>'`)
+## Calls (from `unity command script eval --file <file>.cs --project-path <repository root> --format json`)
 - `VfxGraphTool.Describe(path, compile:false)` - readable dump: contexts + flow links, blocks with settings/inputs/links,
   exposed parameters, operators, validation errors. Fast; use it first.
 - `VfxGraphTool.DescribeToFile(path, outFile)` / `CompileReportToFile(path, outFile)` / `ForceReimportToFile(path, outFile)` -
-  slow work (compiles take > 5 s, the CLI main-thread limit) runs on a later editor tick and writes a report file;
+  slow work runs on a later editor tick and writes a report file (needed only past `script eval`'s timeout: 30 s by
+  default, raised with `--timeout <seconds>`);
   poll until the file exists. Use forward-slash paths (`cygpath -m`). Since 0.1.3 every job is kept in SessionState
   (survives a domain reload), driven by both `EditorApplication.update` and `delayCall`, and always writes its file
   (`FAILED: ...` on an exception). A report still missing after a few seconds: `VfxGraphTool.RunPendingJobs()` runs the
@@ -36,20 +41,17 @@ Run `VfxCoverage.Run` after library-related changes.
 ## Editing: use the op-script interpreter (NO C# recompile per task)
 `VfxGraphOps.ApplyToFile(@"<script>", "<report path>")` applies a whole list of edits in one go on a later editor
 tick and writes a per-line report (stops at the first bad line, saying what exists). If the report does not appear,
-`VfxGraphTool.RunPendingJobs()` runs it now; or call `VfxGraphOps.Apply(script)` synchronously in the eval: a ~60-line
-script with `compile` at the end stays under the 5 s limit, and a longer one still completes; check its returned report. The full op list is below; the
-header of `Packages/com.fenyce.vfxagent/Editor/VfxGraphOps.cs` is the source of truth when the C# changes.
+`VfxGraphTool.RunPendingJobs()` runs it now; or call `VfxGraphOps.Apply(script)` synchronously in the eval, with a `--timeout`
+long enough for it; check its returned report. The full op list is below; the
+header of the package's `Editor/VfxGraphOps.cs` is the source of truth when the C# changes.
 Workflow: Describe once -> write the full script
--> one ApplyToFile -> read report (compile line: systems > 0). Only touch the C# when an op is genuinely missing, and
-then batch all C# changes into one recompile. In shell wrappers keep script and report file names distinct.
+-> one ApplyToFile -> read report (compile line: systems > 0). In shell wrappers keep script and report file names distinct.
 A failing line stops the script and ROLLS THE GRAPH BACK in memory: `Apply` keeps a `graph.Backup()` from after the
 last `copy`/`open`/`newsubgraph`/`save` and on error calls `graph.Restore`, `PrepareGraph`, `UpdateSubAssets`,
 `EditorUtility.SetDirty`. The report ends with `stopped; rolled back to the state before line N` (or `...after the
 last save (line N)`), so a fixed script can be re-run without reopening the asset. Disk is untouched by the rollback:
 a `save` line earlier in the script has already written those edits.
-Recompile with `AssetDatabase.Refresh()` via eval, not `unity recompile` (fails here). Recompiles during VFX tool work
-reset the user's layout and focused the Version Control tab; ordinary script recompiles do not (user, 2026-11-05) -
-cause unknown, so keep VFX-tool C# changes rare and batched. Expose every tuning value as a parameter (`param` + `link`)
+Expose every tuning value as a parameter (`param` + `link`)
 so the user tunes in the VisualEffect Inspector without any graph edit.
 Custom HLSL lives in .hlsl files (e.g. Assets/VFX/MyEffect.hlsl) referenced by the block: **no apostrophes
 anywhere in VFX HLSL, comments included** (generator breaks: "syntax error: unexpected token 's'", runtime
@@ -57,7 +59,7 @@ anywhere in VFX HLSL, comments included** (generator breaks: "syntax error: unex
 `Logs/shadercompiler-*.log` for the effect name + "error".
 
 ## Op reference (one op per line, '#' comments, quote names with spaces)
-Selectors: `Spawn` / `Init` / `Update` / `Output` (or `Output:<TypeName>`, e.g. `Output:VFXLitMeshOutput`);
+Selectors: `Spawn` / `Init` / `Update` / `Output` (or `Output:<TypeName>`, e.g. `Output:VFXURPLitMeshOutput`);
 `<Kind>@<name>` picks a context by its name or system title (e.g. `Spawn@spawn Circle U`); `#<id>` picks a
 context made by `addctx`, `addsubgraph ctx` or `clippaste` earlier in the same script. Block selector = the block's name (substring ok);
 `"name#n"` = the n-th block with that name (0-based).
@@ -105,7 +107,7 @@ context made by `addctx`, `addsubgraph ctx` or `clippaste` earlier in the same s
 - `addblock <ctx> <BlockType> [setting=value ...]` - append a new block to the context.
   e.g. `addblock Init PositionMesh sourceMesh=SkinnedMeshRenderer`
 - `addctx <ContextType> <id> [setting=value ...]` - new context; select it as `#<id>` in later lines.
-  e.g. `addctx VFXLitPlanarPrimitiveOutput lit1 uvMode=Flipbook blendMode=Opaque`
+  e.g. `addctx VFXURPLitPlanarPrimitiveOutput lit1 uvMode=Flipbook blendMode=Opaque`
 - `linkflow <fromCtx> <toCtx>` - flow link (e.g. Update -> new Output).
   e.g. `linkflow Update #lit1`
 - `unlinkflow <fromCtx> <toCtx>` - remove that one flow link (`toCtx.UnlinkFrom(fromCtx)`); errors if the contexts are
@@ -211,7 +213,9 @@ Values: `0.3` `12` `true` `(0,-4,0)` `(r,g,b,a)` `asset:Assets/x.png` `aabox(cx,
 `RECIPES.md` next to this file: tested techniques (per-particle hash randomness, start fully formed, individual
 drift, galaxy clumps, emergent filaments, touch ripples, floor collision, twinkle, skinned points baked to a texture
 for several bodies, restyle without touching behaviour, inward homing after Turbulence, a shader and a VFX sharing one
-procedural edge, holding runtime values, budget). Read it before building a new effect.
+procedural edge, holding runtime values, a flipbook card on one particle with its own heat, a streak that follows a
+moving object, a far effect kept a few pixels wide, the camera position in a Local-space system, budget). Read it
+before building a new effect.
 
 ## Editing internals
 - Copy a working graph as the starting point (`AssetDatabase.CopyAsset`), `LoadGraph` the copy, edit, `Save(graph)`,
@@ -227,31 +231,87 @@ procedural edge, holding runtime values, budget). Read it before building a new 
 - A Custom HLSL block added by script only gets attributes the system ALREADY stores: reading/writing a new one
   (seed via VFXRAND, particleId, a size/color that is a graph constant) fails in the GPU compile with
   "invalid subscript '<attr>'" while the compile report says success. Check `Logs/shadercompiler-*.log` for ok=0.
-  Workaround: derive randomness from a stored random attribute (e.g. `asuint(attributes.lifetime)` hash).
+  For randomness, give the function an input fed by `addop Random <id> seed=PerParticle constant=true`: a hash of an
+  attribute repeats on every particle when that attribute is the same on all of them (a constant lifetime).
 - Sample Mesh / Position Mesh need the sampled mesh's FBX **Read/Write enabled**.
 
 ## Runtime checks (no internals needed)
 `VisualEffect.GetParticleSystemNames/GetSpawnSystemNames` (+ `GetParticleSystemInfo(name).aliveCount`) on scene
 components show what the imported asset really contains. `aliveCount` reads back from the GPU: 0 in Edit mode means nothing.
+`GetSpawnSystemInfo(nameID)` reads a spawner's state on the CPU at once: loop state and index, this frame's spawn count,
+time in the loop. Read it every frame of a Play-mode eval stepped at a fixed `Time.captureFramerate` to measure emission.
 
 ## Lessons
+- A `set` on a whole compound slot can report success and change nothing, with only an exception in the console:
+  `set Init "Velocity" Direction=(1,0,0)` left `(0,1,0)`. Set its sub-slot instead (`Direction.direction=`,
+  `_Position.position=`, `Force.vector=`, `Up.direction=`), and confirm the value with `describe`.
+- `copy` onto an existing asset deletes it and creates a new one with a new GUID, which breaks every scene and prefab
+  reference to it. `copy` once, then `open` for every later edit.
+- A script that ends without `save` still leaves its edits in the graph held in memory, and the next script that
+  `open`s and saves it writes them too. Probe a copy of the graph, or undo the probe before the next save.
+- A later script selects a context only by its label or its system's title (`Init@<title>`, `"Output@<label>"`), and no
+  op sets either: contexts made by `addctx` have neither once the script ends, and two outputs of one system are told
+  apart only by label. Set them once through reflection on the tool's own load and save, from `script eval`:
+  `var g = typeof(VfxGraphTool).GetMethod("LoadGraph", Any).Invoke(null, new object[] { path });` with
+  `Any = Static | Instance | Public | NonPublic`, then on each of `g`'s `children` that has a `contextType`, the
+  `label` property, and the `title` field of what its `GetData()` returns; then `VfxGraphTool.Save` the same way.
+- A Shader Graph is drawn by its own output contexts, `addvariant ctx "Output Particle|Shader Graph|Quad"` (or `|Mesh`);
+  an ordinary output given one errors with WrongOutputShaderGraph. Their shader sits in the output's shading trait
+  (`m_Shading.shaderGraph`), which `setting` cannot reach: set it there, then `Invalidate(kSettingChanged)` and
+  `ResyncSlots(true)`. Its exposed properties then become the output's
+  inputs, named by reference (`_BaseColor`).
+- A Shader Graph output passes its shader uv0.xy and a white vertex colour from a quad, and the mesh's own attributes
+  from a mesh: nothing else per particle. Per-particle values go in through exposed properties: link an operator into the
+  output's input, or into one component (`link2 O:age "C:Output@Spark/_Data.x"`).
+- In URP a Shader Graph output's `sortingPriority` is hidden and taken from its material's queue offset. The outputs of
+  one effect draw in the asset's Output Render Order: each output's `vfxSystemSortPriority` (on `IVFXSubRenderer`),
+  lowest first, 0 for all by default. Set it by reflection.
+- A Color input takes linear values, passed to the shader as they are; a material's colour is stored gamma
+  (`Color.linear` converts it).
+- An output's particle sort: `setting <out> sort=Off` spares the GPU sort; `sort=On sortMode=YoungestInFront` (with
+  `revertSorting=true`, oldest in front) or `sortMode=DistanceToCamera`.
+- VFX Graph exposes no Shader Graph keyword: the imported `ShaderGraphVfxAsset` lists properties only, so a keyword
+  stays off. Bake it into the graph instead (`shader-graph` skill).
+- The Flipbook Player never wraps `texIndex`: past the last cell the output samples outside the atlas, so a particle
+  that lives longer than one loop goes black. Wrap it in a Custom HLSL block (`fmod`), as the flipbook recipe does.
+- A particle's size defaults to 0.1: a quad given only Set Scale is a tenth of the size meant. Set Size as well.
+- Gradient Mapped colour samples the gradient at the texture's alpha, which is linear, while its colour is decoded from
+  sRGB: a gradient keyed by eye on the colour reads far too bright in the faint parts.
+- Custom HLSL cannot use `scale` ("Variadic attribute"): read and write `scaleX`, `scaleY`, `scaleZ`.
+- The package's `DefaultParticle.tga` is a debug texture with coloured axes, and `DefaultDot.tga` a hard-edged disc:
+  neither makes a soft glow.
 - A VisualEffect DROPS values set from code (`SetFloat`, `SetVector4`, ...) when it is disabled and enabled again: they
   silently revert to the graph defaults. Use the package's runtime component `VfxPropertyHold`
   (`hold.SetFloat("Gather", 0.7f)`; it re-applies every held value each LateUpdate) or re-set the values after enabling.
+- A VisualEffect added at runtime and given its asset once enabled never spawns, even after `Reinit()` and `Play()`:
+  add it to an inactive GameObject, set the asset, then activate it.
+- A particle strip draws nothing when two or more of its particles are born at one point in one frame, as a Constant
+  Spawn Rate above the frame rate does to a strip that follows its GameObject. A rate of 0.95 divided by
+  `Delta Time (VFX)` did not cure it. Lay the strip out instead (RECIPES.md: a streak that follows a moving object).
 - Writing `attributes.alpha` (or any attribute the system does not store yet) from an Update HLSL block needs it STORED:
   `addblock Init SetAttribute attribute=alpha` first. `age` is stored as soon as lifetime/age are used.
-- Disabled blocks keep their input links (Describe still shows them): they keep "unused" parameters alive
-  (`paramprune disabled` removes those).
+- No op removes a block: `disable` it. Disabled blocks keep their input links (Describe still shows them): they keep
+  "unused" parameters alive (`paramprune disabled` removes those).
 - Edit mode tells nothing about a running effect: `aliveCount` reads 0 and `Simulate()` + a manual render showed
-  nothing. Judge the look in Play (and never compile or apply during Play).
+  nothing. Judge the look in Play (and never compile or apply during Play: check
+  `EditorApplication.isPlayingOrWillChangePlaymode` first, as the user may be in Play).
 - `param texture2d` accepts a RenderTexture at runtime (`VisualEffect.SetTexture`).
+- `paramprune` straight after `removectx` removed nothing, though the removed blocks' parameters were left linked to
+  nothing: delete those with `paramdelete`, and confirm with `paramlist unused`.
+- Quote a whole `asset:` value whose path has spaces: `"asset:Assets/VFX/My Texture.png"`.
 - Particle strips: no block can set a particle's strip (Custom HLSL: "The attribute `stripIndex` is not writable"; a
   `Set Strip Index` block only gives a constant). Feed the Initialize context's own `stripIndex` INPUT per particle
   instead, e.g. `addvariant op "Get|_Spawn Index" si` + `addvariant op "Divide" div` + `link2 O:si Op:div.a` +
   `link2 P:PointsPerStrip Op:div.b` + `link2 O:div C:Init/stripIndex`. `particleIndexInStrip` then follows spawn order,
   and both `stripIndex` and `particleIndexInStrip` are readable in a strip system's Update (Custom HLSL).
-- A `Single Burst` spawner loops (the context's `LoopDuration`): a second burst refills strips / adds particles. For a
-  one-shot, data-driven system raise it (`setctx Spawn LoopDuration=1000000`) and re-init from C# when the data size changes.
+- A `Single Burst` spawner loops (the context's `LoopDuration`): a second burst refills strips / adds particles. To play
+  once, `setting Spawn loopDuration=Constant loopCount=Constant` and `setctx Spawn LoopDuration=<s> LoopCount=1`; each
+  burst's `Delay` is its start (`"Single Burst#1"` picks the second). Re-init from C# when a data size changes.
+- The Spawn context's `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is waited out before EVERY loop. For a
+  delay before the first only, feed it delay x (1 - min(LoopIndex, 1)) from `addop SpawnState <id>`. That operator's
+  `SpawnTotalTime` counts from the current loop's start: over `LoopDuration` it reads a rate curve along the loop, fed
+  into `Constant Spawn Rate`'s `Rate`. A burst's `Delay` also counts from its loop's start. The frame a loop changes
+  state spawns nothing.
 - Per-point data from C#: a float texture works everywhere (`param texture2d`, an RGBAFloat `Texture2D`, one texel per
   point, x = index in strip, y = strip) read in Custom HLSL with `VFXSampler2D P` and `P.t.Load(int3(x, y, 0))`; or
   (0.1.2+) `param graphicsbuffer` + `VisualEffect.SetGraphicsBuffer` and a `StructuredBuffer<T>` HLSL parameter.
@@ -269,12 +329,20 @@ components show what the imported asset really contains. `aliveCount` reads back
   model) silently kills spawning. Describe shows every slot value.
 - The VFX editor keeps loaded graphs in memory: editing the .vfx on disk does nothing until the editor reloads it, and
   saving from the VFX window writes the in-memory version back. Always edit through the API, then Save.
-- Every graph has a `388ad3b1...` sub-output with a missing script (URP sub-output; URP isn't installed). Harmless.
 - Editor log for this project: `Logs/Editor.log`; VFX import lines say "[static dependencies only]" when nothing compiled.
-- Lit HDRP outputs need `useNormalMap=true` for their normal slot to exist: set it (via `setting`/`addctx`)
+- Lit outputs need `useNormalMap=true` for their normal slot to exist: set it (via `setting`/`addctx`)
   before trying to set or link the normal slot.
 - An `asset:` value is a project path (`asset:Assets/x.png`), loaded through the AssetDatabase - not a GUID or name.
 - Use `describe` to learn the real slot names; a wrong name lists the valid ones in the error.
 - `addvariant` library names carry markup such as `|Set|_Position`; a wrong name returns the closest matching names.
-- The CLI has a 5-second main-thread limit: long scripts must use `ApplyToFile` (write a report file) and poll
-  for it - don't expect a long script's result inline.
+  Some are never found (`Orient: Fixed Axis`, a custom attribute's Get): add those by type, `addblock <ctx> Orient
+  mode=FixedAxis`, `addop VFXAttributeParameter <id> attribute=<name>`, `addop AgeOverLifetime <id>`,
+  `addop SampleCurve <id>` (its value by `setin Op:<id>.curve "curve:..."`). Library names with markup: `"One Minus
+  (1-x)"`; Lerp's inputs are `x`, `y`, `s`. A Set Attribute with `Composition=Add` is titled `|Add|_Velocity`, one in an
+  output with `Composition=Multiply` `|Multiply|_Size`.
+- A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
+  `Random=Uniform` or `PerComponent`. Its name nicifies the attribute: a custom `SparkSeedX` makes
+  `|Set|_Spark Seed X|Random Uniform`.
+- `script eval` times out after 30 s unless `--timeout` raises it: give a long script a longer timeout, or use
+  `ApplyToFile` and poll for its report.
+- `script eval --result-only` prints the result as a JSON string, its line breaks escaped: decode it before reading.

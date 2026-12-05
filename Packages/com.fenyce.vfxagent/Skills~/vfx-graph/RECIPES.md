@@ -1,8 +1,9 @@
 # VFX Graph recipes (tested in a real project, 2026-11-17)
 
-Techniques that worked while building a 4M-particle GPU dust field, touch ripples, a restyled ember graph and
-particles that form skinned bodies. Each Custom HLSL block lives in its own `.hlsl` file (one attribute function per
-file, no apostrophes anywhere in the file) and is added with `hlsl <ctx> "<block>" file=<path> function=<name>`.
+Techniques that worked while building a 4M-particle GPU dust field, touch ripples, a restyled ember graph,
+particles that form skinned bodies and a flipbook played on one particle. Each Custom HLSL block lives in its own
+`.hlsl` file (one attribute function per file, no apostrophes anywhere in the file) and is added with
+`hlsl <ctx> "<block>" file=<path> function=<name>`.
 Link every input explicitly afterwards (`link2 P:<param> "B:<ctx>/<block>/_<input>"`) and check the `<-P:<param>` list
 in the `hlsl` log line. Custom HLSL inputs are the function's parameters with a `_` prefix (`_Radius`).
 
@@ -122,6 +123,50 @@ One graph with every behaviour behind parameters (a master `0..1` mixed in with 
 original look), the scene in Play, variants applied by eval on a tuner component, a seekable clock to replay the
 moment. No graph edit and no compile during Play. Judge in Play only: in Edit mode `aliveCount` reads 0 and a manual
 `Simulate()` + render shows nothing.
+
+## A flipbook card on one particle, with its own heat
+An effect's body played from an atlas packed by the `video-to-vfx` skill's `flipbook.py` (`--atlas-lead up`):
+- System in Local space, so it follows its GameObject. One particle that never dies: a Constant Spawn Rate into
+  `capacity=1`, no lifetime, Update with `integration=None angularIntegration=None`.
+- Init: velocity `(0,0,1)`, so Orient: Along Velocity lays the card along the GameObject's forward; size 1 and scale
+  (width, length, 1); pivot y from the packer's `.json`; colour; `texIndex` at random from 0 to the loop's frame count,
+  so effects side by side are at different frames.
+- Update: Flipbook Player at the measured rate, then a Custom HLSL block that wraps the index, as the player never does:
+  `attributes.texIndex = fmod(attributes.texIndex, Frames);`. The atlas's last cell repeats its first, so the blend
+  from the last frame wraps cleanly.
+- Output: a quad, `uvMode=Flipbook flipbookBlendFrames=true`, flipbook size from the atlas's grid, Additive, Default
+  colour mapping (the clip's own colour), Orient: Along Velocity.
+- Heat: a second Output on the same Update, the same flipbook size, the packer's `--hot` atlas imported as a Single
+  Channel texture whose alpha comes from its grey, `colorMapping=GradientMapped`, and a gradient from transparent black
+  to white-hot HDR. Its own Set Color block scales it. The white-hot core then takes the subject's own shape.
+- Sparks and streaks: systems of their own, each particle torn off the body by a Custom HLSL block: born on the body
+  surface between two distances behind the front, within a spread of the body edges the camera sees (the card faces
+  the camera around its axis, so its edges lie across both the axis and the line to the camera, taken from the camera
+  position recipe below), flying out between two angles from straight back, randomness from the lifetime hash. Each is
+  stretched along its velocity as motion blur: `attributes.scaleY = max(1, length(velocity) * Shutter / size)`, the
+  output oriented Along Velocity. Born at the front instead, they read as debris the effect flies into; born all
+  around the body, the near and far ones show over it.
+
+## A streak that follows a moving object
+A Local-space Particle Strip system laid out each update, so frame timing cannot break it:
+- Init: `addvariant ctx "Initialize Particle Strip"`, `stripCapacity=1`, `particlePerStripCount` N; a Constant Spawn
+  Rate far above N fills the strip at once, and with no lifetime its particles never die.
+- Update: a Custom HLSL block puts particle `particleIndexInStrip` a share of the length behind the origin, and sets
+  its size, colour and alpha by that share:
+  `float t = attributes.particleIndexInStrip / max(Count - 1.0, 1.0); attributes.position = float3(0.0, 0.0, -t * Length);`
+- Output: Quad Strip with Orient: Face Camera Position, as the package's trail template has.
+- The length comes from code each frame: speed times the seconds of path to show, capped by the time since the object
+  appeared, so the streak never reaches back past its start. It is straight: after a turn it swings to the new heading
+  instead of bending round it.
+
+## Keep a far effect a few pixels wide
+Sizes in metres fall below a pixel far off. Set them from code each frame, through exposed parameters, as the larger of
+the size in metres and `distance to camera * 2 * tan(fieldOfView / 2) / pixelHeight * pixels`.
+
+## The camera position inside a Local-space system
+`addvariant op "Main Camera" cam`, `addvariant op "Change Space" cs` (its target is Local), `link2
+O:cam.o.transform.position Op:cs.x`, then `link2 O:cs` into a Custom HLSL `float3` input. Linked so, Change Space
+converts from World; unlinked, it warns that both spaces are the same.
 
 ## Budget (RTX 5090)
 4M alive specks of 2-7 mm: about 2 ms GPU in the Editor, CPU flat. In a headset a 2 mm speck is one pixel and its soft
