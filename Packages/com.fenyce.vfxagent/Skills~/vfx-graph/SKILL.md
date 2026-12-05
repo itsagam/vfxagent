@@ -127,7 +127,13 @@ n-th block with that name (0-based).
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
   `Random=Uniform` or `PerComponent`. Its name nicifies the attribute and shows its composition and randomness:
   `|Set|_Spark Seed X|Random Uniform` for a custom `SparkSeedX`; `|Add|_Velocity` with `Composition=Add`;
-  `|Multiply|_Size` in an output with `Composition=Multiply`.
+  `|Multiply|_Size` in an output with `Composition=Multiply`; `|Add|_Angle.XYZ` and `|Add|_Angle.Z` with `channels=`;
+  `|Set|_Position|From Source` with `Source=Source`. A block name selects by its start, so `|Add|_Angle` picks whichever
+  `|Add|_Angle...` block comes first: give the whole name.
+- An operator's output slot is its nicified name: `addop VFXAttributeParameter rot attribute=PsRotation` gives
+  `"O:rot.Ps Rotation.z"` (quoted, for the space) and `position` gives `O:pos.Position.x`. `Random`'s inputs are `Min`
+  and `Max`. The library has no vector `Multiply`: a vector linked into its float input keeps only x, with no error, so
+  scale a vector one component at a time.
 
 Values: `0.3` `12` `true` `(0,-4,0)` `(r,g,b,a)` `aabox(cx,cy,cz;sx,sy,sz)` `gradient:white-fade`
 `gradient:0=r,g,b,a;0.1=r,g,b,a` (HDR allowed) `curve:0=1;0.7=0.5;1=0` (AnimationCurve keys time=value, smoothed).
@@ -161,7 +167,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   graph groups). e.g. `removeop Subtract`  |  `removeop Saturate#2`  |  `removeop #sub1`
 
 **Links** - quote a spec with spaces WHOLE: `"B:Init/Dust Spawn/_Center"`, not `B:Init/"Dust Spawn"/_Center`.
-- `link2 <src> <dst>` - link an output to an input. src: `P:<param>` | `O:<id>[.slot]`; dst: `Op:<id>.<slot>` |
+- `link2 <src> <dst>` - link an output to an input. src: `P:<param>` | `O:<id>[.slot]` | `B:<ctx>/<block>/<slot>` (a
+  block's output, such as a Trigger Event's `evt`); dst: `Op:<id>.<slot>` |
   `B:<ctx>/<block>/<slot>` | `C:<ctx>/<slot>` | `P:<output param>`. An `<id>` may also be an existing operator's type: `O:Multiply`, `Op:Multiply#1.b`. Subgraph operator slot names are its exposed input and
   output parameter names. Link into one component of a vector input with its sub-slot: `link2 O:age "C:Output@Spark/_Data.x"`.
   `P:<name>` as a DESTINATION is a subgraph's interface: a parameter with `isOutput == true` (made by `subparam out`)
@@ -233,6 +240,20 @@ Capsule, Cylinder, Plane), which have no asset path.
   from `addop SpawnState`. A rate that follows a curve along the loop: `SampleCurve` at `SpawnTotalTime / LoopDuration`,
   into `Constant Spawn Rate`'s `Rate`. The frame a loop changes state spawns nothing.
 - **Re-init from C# when a data size changes** (a burst count that depends on runtime data).
+- **A burst's count can be random**: `addblock <spawn> VFXSpawnerBurst spawnMode=Random`, then `Count=(least,most)`. The
+  spawn count keeps its fraction from one burst to the next, so it averages (least + most) / 2.
+
+### Systems started by other systems
+- **One system's particles start another's through a GPU event**: a `TriggerEvent` block in the starting system
+  (`addblock <ctx> TriggerEvent mode=Always|OverTime|OverDistance|OnDie|OnCollide`, named `Trigger Event|On Die` and so
+  on), `addvariant ctx "GPU Event" <id>`, `link2 "B:<ctx>/Trigger Event|On Die/evt" "C:#<id>/evt"`, then `linkflow #<id>`
+  to the started system's Initialize, which has no Spawn context. In Initialize, `Always` fires once per particle, at
+  its birth; `OnDie` goes in Update. Its `count` is per particle: a per-particle `Random` fed into it gives a random
+  count (a float into it is truncated).
+- **The started particle reads the one that started it**: `Source=Source` on a Set Attribute
+  (`addblock <init> SetAttribute attribute=position Source=Source`), or `addop VFXAttributeParameter <id>
+  attribute=<name> location=Source`. A custom attribute travels the same way, set in the starting system first.
+- **A system with no output still simulates**: one there only to start others needs none.
 
 ### Particles and attributes
 - **Size defaults to 0.1**: a quad given only Set Scale is a tenth of the size meant. Set Size as well.

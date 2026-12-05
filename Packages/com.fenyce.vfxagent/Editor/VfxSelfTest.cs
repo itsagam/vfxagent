@@ -199,6 +199,11 @@ public static class VfxSelfTest
             C("copy_into_new_folder", S($"copy {Src} {Root}New/Deeper/Made.vfx", "save"),
                 Log("ERROR", not: true),
                 Log("saved " + Root + "New/Deeper/Made.vfx")),
+            C("link_block_output", S($"copy {Src} {Root}GpuEvent.vfx", "addblock Update TriggerEvent mode=OnDie",
+                    "addvariant ctx \"GPU Event\" ge", "link2 \"B:Update/Trigger Event|On Die/evt\" \"C:#ge/evt\"",
+                    "addvariant ctx \"Initialize Particle\" gi", "linkflow #ge #gi", "save"),
+                Log("ERROR", not: true),
+                Log("linked B:Update/Trigger Event|On Die/evt -> C:#ge/evt")),
             new Case { Name = "copy_over_resets_custom_attributes", Code = () =>
                 {   // rebuilding a graph that has a custom attribute: the second copy-over left the old attribute registered
                     string empty = "Packages/com.unity.visualeffectgraph/Editor/Templates/Empty.vfx", attrG = Root + "Attr.vfx";

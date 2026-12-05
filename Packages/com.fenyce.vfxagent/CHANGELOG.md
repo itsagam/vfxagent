@@ -4,6 +4,12 @@ All notable changes to this package are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the version follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `link2` takes a block's output as its source, `B:<ctx>/<block>/<slot>`: a Trigger Event block's GPU event into a GPU
+  Event context, so one system's particles can start another's. Self-test case `link_block_output`.
+
 ## [0.1.4] - 2026-12-05
 
 Gaps that made an agent work around the tool, fixed, and the skill rewritten as one guide.

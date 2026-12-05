@@ -403,7 +403,7 @@ public static class VfxGraphOps
                         }
                         dirty = true; log.AppendLine($"{lineNo}: addvariant {t[1]} '{(t[1] == "block" ? t[3] : t[2])}' -> {(t[1] == "block" ? t[2] : "#" + t[3])}"); break;
                     }
-                    case "link2":   // link2 <src> <dst>   src: P:<param> | O:<id>[.slot]   dst: Op:<id>.<slot> | B:<ctx>/<block>/<slot> | C:<ctx>/<slot> | P:<output param>
+                    case "link2":   // link2 <src> <dst>   src: P:<param> | O:<id>[.slot] | B:<ctx>/<block>/<slot>   dst: Op:<id>.<slot> | B:<ctx>/<block>/<slot> | C:<ctx>/<slot> | P:<output param>
                     {
                         var src = OutSlot(g, ops, t[1]); var dst = InSlot(g, ops, t[2]);
                         if (!dst.CanLink(src)) throw new Exception($"cannot link {t[1]} ({src.property.type.Name}) -> {t[2]} ({dst.property.type.Name})");
@@ -826,7 +826,13 @@ public static class VfxGraphOps
             var op = OpById(g, ops, dot < 0 ? r : r.Substring(0, dot));
             return dot < 0 ? op.outputSlots[0] : FindSlot(op.outputSlots, r.Substring(dot + 1));
         }
-        throw new Exception("source must be P:<param> or O:<id>[.slot]: " + spec);
+        if (spec.StartsWith("B:"))   // a block's output: a Trigger Event block's GPU event (evt), into a GPU Event context
+        {
+            var p = spec.Substring(2).Split('/');
+            if (p.Length != 3) throw new Exception("block output is B:<ctx>/<block>/<slot>: " + spec);
+            return FindSlot(Block(g, p[0], p[1]).outputSlots, p[2]);
+        }
+        throw new Exception("source must be P:<param>, O:<id>[.slot] or B:<ctx>/<block>/<slot>: " + spec);
     }
 
     static VFXSlot InSlot(VFXGraph g, Dictionary<string, IVFXSlotContainer> ops, string spec)
