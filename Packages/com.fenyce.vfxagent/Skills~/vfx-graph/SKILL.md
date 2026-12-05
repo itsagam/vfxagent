@@ -304,9 +304,10 @@ Capsule, Cylinder, Plane), which have no asset path.
   this frame's spawn count, time in the loop); read it every frame of a Play-mode eval stepped at a fixed
   `Time.captureFramerate`.
 - **Draw cost, measured**: `VFXManager.GetBatchedEffectInfo(asset)` gives a graph's instancing batches; `ProfilerRecorder`
-  on `ProfilerCategory.Render` "Draw Calls Count" and "SetPass Calls Count" the draw cost. 24 instances of one graph
-  stayed one batch, one draw call each and one SetPass call in all, whether their exposed values were the same or each
-  had a float or texture of its own, set before or after they started.
+  on `ProfilerCategory.Render` "Draw Calls Count" and "SetPass Calls Count" the draw cost. Copies of one graph stay one
+  batch, and add no SetPass calls, whatever their exposed values. A texture that differs between copies can add draw
+  calls: 24 copies of a three-output graph with sorting off took 24 draws alike, and 48 once any differed in a texture,
+  however many textures. The same looks as three separate graphs took 3 batches, 40 draws and 40 SetPass calls.
 
 ## When something is wrong
 - **`success=True` with 0 systems**: a system compiles only if its particle data's owner list starts with its Init and
