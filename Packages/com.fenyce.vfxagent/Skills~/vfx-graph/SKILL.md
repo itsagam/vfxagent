@@ -129,7 +129,8 @@ n-th block with that name (0-based).
   `|Set|_Spark Seed X|Random Uniform` for a custom `SparkSeedX`; `|Add|_Velocity` with `Composition=Add`;
   `|Multiply|_Size` in an output with `Composition=Multiply`; `|Add|_Angle.XYZ` and `|Add|_Angle.Z` with `channels=`;
   `|Set|_Position|From Source` with `Source=Source`. A block name selects by its start, so `|Add|_Angle` picks whichever
-  `|Add|_Angle...` block comes first: give the whole name.
+  `|Add|_Angle...` block comes first: give the whole name. Position takes no `channels=`: link a value into one axis by
+  its sub-slot, `B:<ctx>/|Set|_Position/_Position.position.x`.
 - An operator's output slot is its nicified name: `addop VFXAttributeParameter rot attribute=PsRotation` gives
   `"O:rot.Ps Rotation.z"` (quoted, for the space) and `position` gives `O:pos.Position.x`. `Random`'s inputs are `Min`
   and `Max`. The library has no vector `Multiply`: a vector linked into its float input keeps only x, with no error, so
