@@ -9,7 +9,7 @@
 // Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
 // Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
 // or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name.
-//   copy <src.vfx> <dst.vfx>                 copy and make dst the target; an existing dst keeps its GUID (and every reference to it)
+//   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it)
 //   open <path.vfx>                          target an existing graph
 //   newsubgraph <operator|block> <path>      create an empty .vfxoperator/.vfxblock and make it the target (block gets its VFXBlockSubgraphContext)
 //   subparam <in|out> <type> "<name>" [default]   add an exposed input or isOutput interface parameter in the current graph
@@ -99,6 +99,7 @@ public static class VfxGraphOps
                 switch (t[0])
                 {
                     case "copy":
+                        EnsureFolder(FolderOf(t[2]));
                         if (AssetDatabase.LoadMainAssetAtPath(t[2]) != null)
                         {   // over an existing asset: replace its contents, so its GUID and every reference to it stay
                             System.IO.File.Copy(FileUtil.GetPhysicalPath(t[1]), FileUtil.GetPhysicalPath(t[2]), true);
@@ -118,6 +119,7 @@ public static class VfxGraphOps
                         var ext = t[1] == "operator" ? ".vfxoperator" : ".vfxblock";
                         if (!t[2].EndsWith(ext, StringComparison.OrdinalIgnoreCase)) throw new Exception($"newsubgraph {t[1]} path must end with {ext}: {t[2]}");
                         if (System.IO.File.Exists(t[2])) throw new Exception("file already exists: " + t[2]);
+                        EnsureFolder(FolderOf(t[2]));
                         if (t[1] == "operator") VisualEffectAssetEditorUtility.CreateNew<VisualEffectSubgraphOperator>(t[2]);
                         else VisualEffectAssetEditorUtility.CreateNew<VisualEffectSubgraphBlock>(t[2]);
                         path = t[2]; g = VfxGraphTool.LoadGraph(path);
@@ -687,6 +689,18 @@ public static class VfxGraphOps
             log.AppendLine($"unsaved edits discarded: the script did not save after them; the graph is as it was {snapshotAt}");
         }
         return log.ToString();
+    }
+
+    // An asset's folder, with forward slashes.
+    static string FolderOf(string assetPath) => (System.IO.Path.GetDirectoryName(assetPath) ?? "").Replace(System.IO.Path.DirectorySeparatorChar, '/');
+
+    // Creates an asset folder and its missing parents: copying or creating an asset into a missing folder failed.
+    static void EnsureFolder(string folder)
+    {
+        if (string.IsNullOrEmpty(folder) || AssetDatabase.IsValidFolder(folder)) return;
+        var parent = FolderOf(folder);
+        EnsureFolder(parent);
+        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(folder));
     }
 
     // Removes every data link into or out of a context or block (a context's blocks too): removing the model alone left

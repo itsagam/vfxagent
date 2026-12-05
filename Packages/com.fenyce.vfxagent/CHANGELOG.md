@@ -25,6 +25,7 @@ Gaps that made an agent work around the tool, fixed, and the skill rewritten as 
 - `removectx` and `removeblock` unlink their blocks' data links, so `paramprune` straight after them finds the
   parameters they left unused.
 - `Apply` refuses to run during Play mode.
+- `copy` and `newsubgraph` make the destination's folder when it is missing, instead of failing ("copy failed").
 
 ### Changed
 - The vfx-graph skill reads as one guide: how to work, the op reference, then building an effect by stage, runtime,

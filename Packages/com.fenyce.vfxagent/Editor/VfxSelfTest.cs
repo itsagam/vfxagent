@@ -196,6 +196,9 @@ public static class VfxSelfTest
             C("remove_then_prune", S($"copy {Src} {fix2}", "param float \"Orphan\" 1", "link \"Orphan\" Spawn \"Constant Spawn Rate\" Rate",
                     "removectx Spawn", "paramprune", "save"),
                 Log("removed 1 parameter(s): 'Orphan'")),
+            C("copy_into_new_folder", S($"copy {Src} {Root}New/Deeper/Made.vfx", "save"),
+                Log("ERROR", not: true),
+                Log("saved " + Root + "New/Deeper/Made.vfx")),
             new Case { Name = "copy_keeps_guid", Code = () =>
                 {
                     var log = VfxGraphOps.Apply(S($"copy {Src} {keepA}", "addctx VFXBasicSpawner extra", "save", $"copy {Src} {keepB}", "save"));
