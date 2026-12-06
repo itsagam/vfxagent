@@ -1,8 +1,8 @@
 # VFX Graph recipes (tested in a real project, 2026-11-17)
 
 Techniques that worked while building a 4M-particle GPU dust field, touch ripples, a restyled ember graph,
-particles that form skinned bodies and a flipbook played on one particle. Each Custom HLSL block lives in its own
-`.hlsl` file (one attribute function per file, no apostrophes anywhere in the file) and is added with
+particles that form skinned bodies and a flipbook played on one particle. Each Custom HLSL block uses a `.hlsl` file
+([Custom HLSL](SKILL.md#custom-hlsl)) and is added with
 `hlsl <ctx> "<block>" file=<path> function=<name>`.
 Link every input explicitly afterwards (`link2 P:<param> "B:<ctx>/<block>/_<input>"`) and check the `<-P:<param>` list
 in the `hlsl` log line. Custom HLSL inputs are the function's parameters with a `_` prefix (`_Radius`).

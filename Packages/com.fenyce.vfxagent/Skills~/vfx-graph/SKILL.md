@@ -252,8 +252,11 @@ Capsule, Cylinder, Plane), which have no asset path.
   (`addblock <ctx> TriggerEvent mode=Always|OverTime|OverDistance|OnDie|OnCollide`, named `Trigger Event|On Die` and so
   on), `addvariant ctx "GPU Event" <id>`, `link2 "B:<ctx>/Trigger Event|On Die/evt" "C:#<id>/evt"`, then `linkflow #<id>`
   to the started system's Initialize, which has no Spawn context. In Initialize, `Always` fires once per particle, at
-  its birth; `OnDie` goes in Update. Its `count` is per particle: a per-particle `Random` fed into it gives a random
-  count (a float into it is truncated).
+  its birth; `OnDie` goes in Update. `OverTime` and `OverDistance` go in Update too and fire at most one event a frame
+  unless `clampToOne=false`; `OverDistance` counts the particle's move that frame when placed after every block that
+  moves it. A started particle has no index among those its event starts (`spawnIndex` counts all those started that
+  frame). The block's `count` is per particle: a per-particle `Random` fed into it gives a random count (a float into it is
+  truncated).
 - **The started particle reads the one that started it**: `Source=Source` on a Set Attribute
   (`addblock <init> SetAttribute attribute=position Source=Source`), or `addop VFXAttributeParameter <id>
   attribute=<name> location=Source`. A custom attribute travels the same way, set in the starting system first.
@@ -267,6 +270,9 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Per-particle randomness**: a `Random` operator with `seed=PerParticle constant=true` fed into the input that needs it,
   Custom HLSL included. A hash of an attribute repeats on every particle when that attribute is the same on all of them
   (a constant lifetime).
+- **A particle is drawn by its axes × its angles × size × scale**: `axisX`, `axisY` and `axisZ` are not normalised, but
+  Shader Graph outputs invert that matrix as if they were orthonormal (normals, object space), so a stretch goes in
+  `scale`.
 - **Sample Mesh / Position Mesh** need the sampled mesh's FBX **Read/Write enabled**.
 - **Per-point data from C#**: a float texture works everywhere (`param texture2d`, an RGBAFloat `Texture2D`, one texel per
   point, x = index in strip, y = strip) read in Custom HLSL with `VFXSampler2D P` and `P.t.Load(int3(x, y, 0))`; or
@@ -276,8 +282,6 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **One function per .hlsl file, unless all its functions touch only attributes every system using it stores** (e.g. `Assets/VFX/MyEffect.hlsl`), referenced by the block: every block includes the
   WHOLE file in its own context, so a second function that touches an attribute that context does not store breaks
   the other block's GPU compile ("invalid subscript").
-- **No apostrophes anywhere in VFX HLSL, comments included**: the generator breaks ("syntax error: unexpected token 's'",
-  then at runtime "Kernel at index (0) is invalid").
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'" while the compile
   report says success. Store it first ([Particles and attributes](#particles-and-attributes)).
@@ -325,7 +329,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   revert to the graph defaults. The package's runtime component `VfxPropertyHold` keeps them
   (`hold.SetFloat("Gather", 0.7f)`; it re-applies every held value each LateUpdate); or set them again after enabling.
 - **What an imported effect really holds**: `VisualEffect.GetParticleSystemNames` / `GetSpawnSystemNames`, and
-  `GetParticleSystemInfo(name).aliveCount`, which reads back from the GPU (0 in Edit mode means nothing).
+  `GetParticleSystemInfo(name).aliveCount`, which reads back from the GPU about once a second (0 in Edit mode means
+  nothing): to read it at a moment, set the effect's `pause` and wait 150 frames.
 - **Emission, measured**: `GetSpawnSystemInfo(nameID)` reads a spawner's state on the CPU at once (loop state and index,
   this frame's spawn count, time in the loop); read it every frame of a Play-mode eval stepped at a fixed
   `Time.captureFramerate`. Read only names `GetSpawnSystemNames` lists: reading another crashes the editor, and a
