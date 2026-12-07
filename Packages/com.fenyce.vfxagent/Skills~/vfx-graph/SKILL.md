@@ -273,7 +273,7 @@ Capsule, Cylinder, Plane), which have no asset path.
   (`addblock Init SetAttribute attribute=alpha`). `age` is stored as soon as lifetime or age is used.
 - **Per-particle randomness**: a `Random` operator with `seed=PerParticle constant=true` fed into the input that needs it,
   Custom HLSL included. A hash of an attribute repeats on every particle when that attribute is the same on all of them
-  (a constant lifetime).
+  (a constant lifetime). Two such operators give the same value unless their `seed` inputs differ.
 - **A particle is drawn by its axes × its angles × size × scale**: `axisX`, `axisY` and `axisZ` are not normalised, but
   Shader Graph outputs invert that matrix as if they were orthonormal (normals, object space), so a stretch goes in
   `scale`.
@@ -289,6 +289,8 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'" while the compile
   report says success. Store it first ([Particles and attributes](#particles-and-attributes)).
+- **Custom HLSL takes a variadic attribute by its components:** write `angleX`, `angleY` and `angleZ`, never `angle`.
+- **A particle no block gives a lifetime never dies:** it stays until the effect stops.
 - **`scale` is variadic**: read and write `scaleX`, `scaleY`, `scaleZ`.
 
 ### Outputs

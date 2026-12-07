@@ -732,7 +732,9 @@ public static class VfxGraphOps
         if (string.IsNullOrEmpty(folder) || AssetDatabase.IsValidFolder(folder)) return;
         var parent = FolderOf(folder);
         EnsureFolder(parent);
-        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(folder));
+        // A folder another process made is on disk but not yet imported: CreateFolder would make "<name> 1" beside it.
+        if (System.IO.Directory.Exists(folder)) AssetDatabase.ImportAsset(folder, ImportAssetOptions.ForceSynchronousImport);
+        else AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(folder));
     }
 
     // Removes every data link into or out of a context or block (a context's blocks too): removing the model alone left
