@@ -122,7 +122,7 @@ public static class VfxSelfTest
         File.WriteAllText(hSig, "void SelfTestSig(inout VFXAttributes attributes, float Amount, float Gain)\n{\n    attributes.size *= Amount * Gain;\n}\n");
         // same function, new signature: Gain moved to position 0 (where Amount was), Extra is new
         File.WriteAllText(hSig2, "void SelfTestSig(inout VFXAttributes attributes, float Gain, float Extra)\n{\n    attributes.size *= Gain + Extra;\n}\n");
-        string colors = Root + "Colors.vfx", lenient = Root + "Lenient.vfx", prune = Root + "Prune.vfx";
+        string colors = Root + "Colors.vfx", lenient = Root + "Lenient.vfx";
 
         string blackboard = S(
             $"copy {Src} {bb}", "param float \"Rate\" 64", "link \"Rate\" Spawn \"Constant Spawn Rate\" Rate",

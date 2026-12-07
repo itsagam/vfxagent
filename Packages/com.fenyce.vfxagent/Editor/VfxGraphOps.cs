@@ -68,6 +68,9 @@ using UnityEditor.VFX;
 using UnityEngine;
 using UnityEngine.VFX;
 
+#if UNITY_6000_7_OR_NEWER
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup] // editor tool state (clipboard, caches) is meant to survive across calls
+#endif
 public static class VfxGraphOps
 {
     // Runs Apply on a later editor tick (kept across domain reloads, see VfxGraphTool.RunLater) and writes the log to outFile.
@@ -625,7 +628,9 @@ public static class VfxGraphOps
                         {
                             var parent = VfxGraphTool.LoadGraph(parentPath);
                             parent.PrepareGraph();
+#if !VFX_GRAPH_17_7_OR_NEWER // 17.7 dropped the open-window authoring cache: a forced import always recompiles
                             VFXGraph.UnregisterAuthoringCompileData(AssetDatabase.GUIDFromAssetPath(parentPath));
+#endif
                             AssetDatabase.ImportAsset(parentPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                             log.AppendLine($"{lineNo}: refreshed {parentPath}");
                         }
@@ -664,7 +669,7 @@ public static class VfxGraphOps
     // type by name among ALL loaded assemblies (HDRP outputs live in the HDRP editor assembly, not in the VFX package)
     static Type FindType(string name, Type baseType)
     {
-        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        foreach (var asm in VfxGraphTool.LoadedAssemblies())
         {
             Type[] types; try { types = asm.GetTypes(); } catch { continue; }
             foreach (var x in types) if (x.Name == name && baseType.IsAssignableFrom(x) && !x.IsAbstract) return x;
