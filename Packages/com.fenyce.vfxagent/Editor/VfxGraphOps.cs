@@ -59,7 +59,7 @@
 //   paramlist [unused]   list input parameters and what each feeds (unused: only those linked to nothing)
 //   paramprune [disabled]   delete input parameters linked to nothing (disabled: also those that only feed disabled blocks)
 //   save   |   compile   |   describe
-//   gpucheck   compile the graph and report the GPU shader errors of its compute kernels (they never reach the compile report)
+//   gpucheck   compile the graph and report the GPU shader errors of its compute kernels and render shaders (they never reach the compile report)
 // Values: 0.3  12  true  (0,-4,0)  asset:Assets/x.png  builtin:Quad  aabox(cx,cy,cz;sx,sy,sz)  gradient:white-fade
 //         curve:0=1;0.7=0.5;1=0  (AnimationCurve keys time=value, smoothed; time=value/in/out keeps those tangents, /inWeight/outWeight weights them)
 using System;
@@ -672,7 +672,7 @@ public static class VfxGraphOps
                         log.AppendLine(CompileReport(g)); break;
                     case "describe":
                         log.AppendLine(VfxGraphTool.Describe(path, false)); break;
-                    case "gpucheck":   // gpucheck   GPU shader errors of the compute kernels
+                    case "gpucheck":   // gpucheck   GPU shader errors of the compute kernels and render shaders
                         log.AppendLine($"{lineNo}: " + VfxGraphTool.GpuCheck(path)); break;
                     default: throw new Exception("unknown op '" + t[0] + "'");
                 }
@@ -1063,6 +1063,7 @@ public static class VfxGraphOps
         FieldInfo f = null;
         for (var ty = m.GetType(); f == null && ty != null; ty = ty.BaseType) f = ty.GetField(n, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         VFXModel target = m;
+        if (f == null && m.GetSetting(n).valid) f = m.GetSetting(n).field;  // a composed output's trait's (e.g. a strip's tilingMode); SetSettingValue reaches it
         if (f == null && m is VFXContext cx && cx.GetData() != null)
         {
             target = cx.GetData();

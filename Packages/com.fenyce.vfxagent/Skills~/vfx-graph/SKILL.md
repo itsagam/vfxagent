@@ -81,8 +81,8 @@ n-th block with that name (0-based).
   validation error as `INVALID [...]`, the badges the graph window shows); print a Describe dump into the report.
   Subgraph nodes include their `m_Subgraph` asset path. An input fed by a parameter shows `<- P:<name>` (the `link2`
   source syntax); one fed by an operator shows `<- O<n>.<slot>`.
-- `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels (each generated kernel is
-  compiled as a temporary .compute asset, then deleted). Render (output) shaders are not checked.
+- `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels and render shaders (each
+  generated kernel is compiled as a temporary .compute asset, then deleted).
 
 **Contexts and blocks**
 - `addctx <ContextType> <id> [setting=value ...]` - new context; select it as `#<id>` in later lines.
@@ -121,6 +121,7 @@ n-th block with that name (0-based).
   e.g. `setin Op:sub1.a 2.5`
 - `setting <ctx> ["<block>"] <name>=<value> ...` - model SETTINGS (not slots); enums by name, e.g. `blendMode=Additive`.
   On outputs it also sets a Shader Graph output's shader, the draw order and particle sorting ([Outputs](#outputs)).
+  It also reaches a composed output's trait settings, such as a strip's `tilingMode`.
 - `opsetting <OperatorType[#n]> name=value ...` - SETTINGS of an existing operator; a value may be `asset:<path>`.
   e.g. `opsetting Random[0] constant=false`
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
@@ -257,6 +258,9 @@ Capsule, Cylinder, Plane), which have no asset path.
   moves it. A started particle has no index among those its event starts (`spawnIndex` counts all those started that
   frame). The block's `count` is per particle: a per-particle `Random` fed into it gives a random count (a float into it is
   truncated).
+- **A GPU event's particles in a strip system join their source particle's strip** (its index), so `stripCapacity`
+  must cover the source's capacity. In their Initialize, `particleCountInStrip` counts every strip's new particles, not
+  only their own strip's.
 - **The started particle reads the one that started it**: `Source=Source` on a Set Attribute
   (`addblock <init> SetAttribute attribute=position Source=Source`), or `addop VFXAttributeParameter <id>
   attribute=<name> location=Source`. A custom attribute travels the same way, set in the starting system first.

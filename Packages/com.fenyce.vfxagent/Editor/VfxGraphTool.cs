@@ -462,9 +462,9 @@ public static class VfxGraphTool
     }
 
     /// <summary>
-    /// Returns the GPU shader errors of the graph's compute kernels. A Custom HLSL that touches an attribute the context does
-    /// not store ("invalid subscript"), or a syntax error, only shows up here: the compile report still says success.
-    /// Render (output) shaders are not checked.
+    /// Returns the GPU shader errors of the graph's compute kernels and of its render (output) shaders as last imported. A
+    /// Custom HLSL that touches an attribute the context does not store ("invalid subscript"), or a syntax error, only shows
+    /// up here: the compile report still says success, and a broken output draws magenta.
     /// </summary>
     public static string GpuCheck(string path)
     {
@@ -519,7 +519,12 @@ public static class VfxGraphTool
             }
         }
         finally { AssetDatabase.DeleteAsset(Tmp); }
-        return errs.Count == 0 ? $"gpucheck: {sources.Count} compute kernel(s), no shader errors" : $"gpucheck: {errs.Count} shader error(s) in {sources.Count} compute kernel(s)\n  " + string.Join("\n  ", errs);
+        var renders = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Shader>().ToList();
+        foreach (var sh in renders.Where(ShaderUtil.ShaderHasError))
+            errs.AddRange(ShaderUtil.GetShaderMessages(sh).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error)
+                .Select(m => $"[{sh.name}] {m.message} (line {m.line})").Distinct().Take(3));
+        string checkedOnes = $"{sources.Count} compute kernel(s) and {renders.Count} render shader(s)";
+        return errs.Count == 0 ? $"gpucheck: {checkedOnes}, no shader errors" : $"gpucheck: {errs.Count} shader error(s) in {checkedOnes}\n  " + string.Join("\n  ", errs);
     }
 
 
