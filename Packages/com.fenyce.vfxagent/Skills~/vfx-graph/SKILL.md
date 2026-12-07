@@ -289,11 +289,15 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'" while the compile
   report says success. Store it first ([Particles and attributes](#particles-and-attributes)).
+- **One context reads a GraphicsBuffer one way:** a Sample Graphics Buffer and a Custom HLSL `StructuredBuffer<T>`
+  reading the same buffer in one context fail the import with "Diverging type usage for GraphicsBuffer".
 - **Custom HLSL takes a variadic attribute by its components:** write `angleX`, `angleY` and `angleZ`, never `angle`.
 - **A particle no block gives a lifetime never dies:** it stays until the effect stops.
 - **`scale` is variadic**: read and write `scaleX`, `scaleY`, `scaleZ`.
 
 ### Outputs
+- **A quad output with no Orient block lies in its system's XY plane,** edge-on to a camera that looks along Y: add
+  `addblock <out> Orient mode=FaceCameraPlane`.
 - **A Shader Graph is drawn by its own outputs**, `addvariant ctx "Output Particle|Shader Graph|Quad"` (or `|Mesh`); an
   ordinary output given one errors with WrongOutputShaderGraph. Give it its shader with
   `setting <out> shaderGraph=asset:<path.shadergraph>` (the Shader Graph needs VFX Graph support on): its exposed
@@ -324,6 +328,9 @@ Capsule, Cylinder, Plane), which have no asset path.
   `Set Strip Index` block only gives a constant, and Custom HLSL cannot write it). e.g. `addvariant op "Get|_Spawn Index" si`
   + `addvariant op "Divide" div` + `link2 O:si Op:div.a` + `link2 P:PointsPerStrip Op:div.b` + `link2 O:div C:Init/stripIndex`.
   `particleIndexInStrip` then follows spawn order, and both are readable in the strip system's Update (Custom HLSL).
+  Feed it through an operator: linked straight from Get Spawn Index, it is never loaded, and the GPU compile fails with
+  "undeclared identifier 'stripIndex'". A particle killed in Initialize still takes its place in its strip; one whose
+  strip index is past `stripCapacity` is skipped before it takes one.
 - **A strip draws nothing when two or more of its particles are born at one point in one frame**, as a Constant Spawn
   Rate above the frame rate does to a strip that follows its GameObject (a rate of 0.95 / `Delta Time (VFX)` did not
   cure it). Lay the strip out instead (RECIPES.md: a streak that follows a moving object).
@@ -331,6 +338,8 @@ Capsule, Cylinder, Plane), which have no asset path.
 ## At runtime
 - **A VisualEffect added from code** and given its asset once enabled never spawns, even after `Reinit()` and `Play()`:
   add it to an inactive GameObject, set the asset, then activate it.
+- **In a batch-mode Editor, a camera with no target texture renders nothing,** so every effect counts as culled and its
+  spawners never run: render into a RenderTexture to judge one.
 - **A VisualEffect drops values set from code** (`SetFloat`, `SetVector4`, ...) when disabled and enabled again: they
   revert to the graph defaults. The package's runtime component `VfxPropertyHold` keeps them
   (`hold.SetFloat("Gather", 0.7f)`; it re-applies every held value each LateUpdate); or set them again after enabling.
