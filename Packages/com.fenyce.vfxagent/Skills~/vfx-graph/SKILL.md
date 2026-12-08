@@ -5,9 +5,14 @@ description: Inspect, diagnose, fix and author Unity VFX Graph (.vfx) assets in 
 
 # VFX Graph via vfxagent
 
-Code run by `unity command script eval` cannot see VFX Graph's internal editor API: anything that needs it belongs in
-the package (`VfxGraphOps.cs`, `VfxGraphTool.cs`). Engine-internal types are hidden even there: reach them through
-reflection, as `LoadGraph` does.
+Code run by `unity command script eval` cannot see VFX Graph's internal editor API (VFXGraph, VFXContext, VFXBlock,
+VFXSlot, VFXParameter, compile, error reporter): anything that needs it belongs in the package (`VfxGraphOps.cs`,
+`VfxGraphTool.cs`). Engine-internal types are hidden even there (VisualEffectResource, VisualEffectObject,
+VFXCompilationMode, VisualEffectAssetDesc): reach them through reflection, as `LoadGraph` and `CompileReportToFile` do.
+
+A project loads vfxagent from a clone of its repository (a git submodule, say), through
+`"com.fenyce.vfxagent": "file:<clone>/Packages/com.fenyce.vfxagent"` in `Packages/manifest.json`, so the package can be
+changed in place; installed as a git package instead, it is a read-only copy in `Library/PackageCache/`.
 
 ## How to work
 
@@ -52,8 +57,8 @@ One op per line, `#` comments, names with spaces quoted.
 picks a context made earlier in the same script by `addctx`, `addvariant ctx`, `addsubgraph ctx` or `clippaste`;
 `<Kind>@<name>[n]` picks the n-th (0-based) context it names, such as a system's second output, and `<Kind>[n]` the
 n-th context of that kind, titled or not. Contexts
-made by a script have no label or title once it ends: give them one with `label` and `title` so later scripts can
-select them. Blocks: the block's name (substring ok); `"name#n"` = the
+made by a script have no label or title once it ends, and two outputs of one system differ only by label: give them
+one with `label` and `title` so later scripts can select them. Blocks: the block's name (substring ok); `"name#n"` = the
 n-th block with that name (0-based).
 
 **Graphs**
@@ -91,17 +96,20 @@ n-th block with that name (0-based).
 - `linkflow <fromCtx> <toCtx>` - flow link (e.g. Update -> new Output). e.g. `linkflow Update #lit1`
 - `unlinkflow <fromCtx> <toCtx>` - remove that one flow link; errors if the contexts are not flow-linked. `removectx`
   already unlinks everything, so this is for rewiring a graph in place.
-- `removectx <ctx>` - delete a context, its flow and data links (its blocks' too) first. e.g. `removectx Output`
+- `removectx <ctx>` - delete a context, its flow and data links (its blocks' too) first, then a UI sanitize (so group
+  contents drop it). e.g. `removectx Output`
 - `removeblock <ctx> "<block>"` - delete a block and its links. `enable` / `disable <ctx> "<block>"` - toggle one; a
   disabled block keeps its input links.
 - `dataspace <ctx> <Local|World>` - coordinate space of the whole particle system (the Space setting of its contexts).
   e.g. `dataspace Init World`
 - `tocomposed <ctx> asset:<path.shadergraph>` - remake an output on Shader Graph's old VFXTarget as a composed one on
-  that Shader Graph, keeping its blocks, settings, flow, and each input whose name and type the new one has. Unity 6.6
+  that Shader Graph, keeping its blocks, settings, flow, and each input value and link whose name and type the new one
+  has. Unity 6.6
   draws no mesh output on the old VFXTarget: the compile report marks it INVALID (DeprecatedOldShaderGraph).
 
 **Values and settings**
-- `set <ctx> "<block>" <slot>=<value> ...` - block input values. Slot names may be dotted sub-slot paths:
+- `set <ctx> "<block>" <slot>=<value> ...` - block input values. Slot names, here and in `setctx` and `setop`, may be
+  dotted sub-slot paths:
   `arcSphere.sphere.center` (unnamed top slot: `.center`). A position, vector or direction slot takes its value whole
   (`Force=(0,-4,0)`, `Up=(0,1,0)`); a value a slot does not take stops the script, naming its sub-slots.
 - `setctx <ctx> <slot>=<value> ...` - context input values (e.g. `bounds=aabox(0,6,0;50,24,50)`).
@@ -157,7 +165,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 - `attr add "<name>" <float|int|uint|bool|vector2|vector3|vector4> ["description"]` / `attr rename "<old>" "<new>"` /
   `attr delete "<name>"` / `attr order "<name>" <int>` - custom attributes.
 - `addop <OperatorType> <id> [setting=value ...]` - new operator, referred to by `<id>` later in the script
-  (`Subtract`, `Divide`, `Saturate`, `Multiply`, ...). An unnamed output slot appears as `(unnamed)` in the report.
+  (`Subtract`, `Divide`, `Saturate`, `OneMinus`, `Multiply`, ...). An unnamed output slot appears as `(unnamed)` in the report.
 - `removeop <OperatorType[#n]|#id>` - delete an operator and its data links. e.g. `removeop Subtract`  |
   `removeop Saturate#2`  |  `removeop #sub1`
 
@@ -231,7 +239,7 @@ Capsule, Cylinder, Plane), which have no asset path.
   `setctx Spawn LoopDuration=<s> LoopCount=1`.
 - **Its times count from the current loop's start,** which is 0 on the spawner's first frame and restarts at 0 when
   `DelayBeforeLoop` or a loop ends, losing the rest of that frame: a looping spawner falls behind every loop, and a burst
-  after a delay comes a frame late.
+  after a delay comes a frame late (measured).
 - `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is waited out before every loop; a burst's `Delay` and the
   `SpawnState` operator's `SpawnTotalTime` count from its loop's start.
 - For a delay before the first loop only, or loops that keep time, use one endless loop (`setting Spawn
@@ -284,7 +292,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'". Store it first
   ([Particles and attributes](#particles-and-attributes)).
 - **One function per .hlsl file**, unless every system using it stores every attribute its functions touch: each block
-  includes the WHOLE file.
+  includes the WHOLE file in its own context, so a second function that touches an attribute that context does not
+  store breaks the other block's GPU compile ("invalid subscript").
 - **One context reads a GraphicsBuffer one way:** a Sample Graphics Buffer and a Custom HLSL `StructuredBuffer<T>`
   reading the same buffer in one context fail the import with "Diverging type usage for GraphicsBuffer".
 - **Custom HLSL takes a variadic attribute by its components:** `angleX`/`angleY`/`angleZ`, never `angle`; the same for
@@ -349,8 +358,9 @@ Capsule, Cylinder, Plane), which have no asset path.
   spawner whose systems draw nothing is compiled out.
 - **Draw cost, measured**: `VFXManager.GetBatchedEffectInfo(asset)` gives a graph's instancing batches; `ProfilerRecorder`
   on `ProfilerCategory.Render` "Draw Calls Count" and "SetPass Calls Count" the draw cost. Copies of one graph stay one
-  batch with no extra SetPass calls, whatever their exposed values; copies that differ in any texture double the draw
-  calls; separate graphs each add a batch and SetPass calls.
+  batch, and add no SetPass calls, whatever their exposed values. A texture that differs between copies can add draw
+  calls: 24 copies of a three-output graph with sorting off took 24 draws alike, and 48 once any differed in a texture,
+  however many textures. The same looks as three separate graphs took 3 batches, 40 draws and 40 SetPass calls.
 
 ## When something is wrong
 - **`success=True` with 0 systems**: a system compiles only if its particle data's owner list starts with its Init and
@@ -378,8 +388,10 @@ For what no op covers, from code in this package:
 - **Give every fix a self-test case** in `VfxSelfTest.cs` that fails without it: check for the fixed result, not for a
   value the default already has (a mesh output's default mesh is the Cube), and avoid wants that also match a success
   text ("shader error" is inside "no shader errors").
-- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass, and `VfxCoverage.Run`.
+- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass (`103/103`, or the current
+  total), and `VfxCoverage.Run`.
 - **Compute shader messages are filled lazily**: `ShaderUtil.GetComputeShaderMessages` is empty until the kernel is
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.
 - **This skill lives only here**, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
-  describes, and fold what it teaches into the section where an agent needs it.
+  describes, and fold what it teaches into the section where an agent needs it. A project loads it through a symbolic
+  link to this folder, `.claude/skills/vfx-graph`, kept in its repository.

@@ -1,4 +1,7 @@
-# VFX Graph recipes
+# VFX Graph recipes (tested in a real project, 2026-11-17)
+
+Techniques that worked while building a 4M-particle GPU dust field, touch ripples, a restyled ember graph,
+particles that form skinned bodies and a flipbook played on one particle.
 
 ## Per-particle randomness in a script-added block
 For many random numbers per particle in one block, hash its random lifetime (a `Set Lifetime Random` with
@@ -107,7 +110,7 @@ sit exactly on the dissolving edge.
 ## Live look iteration
 One graph with every behaviour behind parameters (a master `0..1` mixed in with Multiply/Lerp operators, so 0 = the
 original look), the scene in Play, variants applied by eval on a tuner component, a seekable clock to replay the
-moment.
+moment. No graph edit and no compile during Play.
 
 ## A flipbook card on one particle, with its own heat
 An effect's body played from an atlas packed by the `video-to-vfx` skill's `flipbook.py` (`--atlas-lead up`):
@@ -125,13 +128,12 @@ An effect's body played from an atlas packed by the `video-to-vfx` skill's `flip
   Channel texture whose alpha comes from its grey, `colorMapping=GradientMapped`, and a gradient from transparent black
   to white-hot HDR. Its own Set Color block scales it. The white-hot core then takes the subject's own shape.
 - Sparks and streaks: systems of their own, each particle torn off the body by a Custom HLSL block: born on the body
-  surface between two distances behind the front, within a spread of the body edges the camera sees (see
+  surface between two distances behind the front, within a spread of the body edges the camera sees (the card faces
+  the camera around its axis, so its edges lie across both the axis and the line to the camera, taken from
   [the camera position](#the-camera-position-inside-a-local-space-system)), flying out between two angles from straight
-  back, randomness from the lifetime hash.
-- Each is stretched along its velocity as motion blur: `attributes.scaleY = max(1, length(velocity) * Shutter / size)`,
-  the output oriented Along Velocity.
-- Born at the front instead, they read as debris the effect flies into; born all around the body, the near and far
-  ones show over it.
+  back, randomness from the lifetime hash. Each is stretched along its velocity as motion blur:
+  `attributes.scaleY = max(1, length(velocity) * Shutter / size)`, the output oriented Along Velocity. Born at the front
+  instead, they read as debris the effect flies into; born all around the body, the near and far ones show over it.
 
 ## A streak that follows a moving object
 A Local-space Particle Strip system laid out each update, so frame timing cannot break it:
