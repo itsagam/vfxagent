@@ -405,6 +405,9 @@ public static class VfxGraphTool
     static void AppendSettings(StringBuilder sb, VFXModel m, string indent)
     {
         var settings = m.GetSettings(false).ToList();
+        // An output on a Shader Graph hides its cull mode, which still decides the sides it draws.
+        if (m is VFXAbstractRenderedOutput && settings.All(s => s.name != "cullMode") && m.GetSetting("cullMode").valid)
+            settings.Add(m.GetSetting("cullMode"));
         if (settings.Count == 0) return;
         sb.AppendLine(indent + "settings: " + string.Join(", ", settings.Select(s => s.name + "=" + Short(s.value))));
     }
@@ -414,7 +417,8 @@ public static class VfxGraphTool
         foreach (var s in m.inputSlots)
         {
             string link = InputLink(s, id);
-            sb.AppendLine($"{indent}in  {s.property.name} : {s.property.type?.Name} = {Short(s.value)}{link}");
+            string space = s.spaceable && s.space == UnityEngine.VFX.VFXSpace.World ? " [World]" : "";
+            sb.AppendLine($"{indent}in  {s.property.name} : {s.property.type?.Name}{space} = {Short(s.value)}{link}");
         }
     }
 

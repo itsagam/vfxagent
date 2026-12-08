@@ -374,6 +374,10 @@ public static class VfxSelfTest
                 Log("ERROR", not: true),
                 Desc($"{Dir}/Space.vfx", "in  Rate : Single = 64  <- O"),
                 Desc($"{Dir}/Space.vfx", "b : Single = 3")),
+            C("describe_cull_mode", S($"copy {Src} {Dir}/Cull.vfx", "setting Output cullMode=Off", "save"),
+                Desc($"{Dir}/Cull.vfx", "cullMode=Off")),
+            C("describe_world_slot", S($"copy {Src} {Dir}/WorldSlot.vfx", "addblock Update Gravity", "space Update \"Gravity\" Force World", "save"),
+                Desc($"{Dir}/WorldSlot.vfx", "Force : Vector [World]")),
             new Case { Name = "property_hold", Code = () =>
                 {
                     var go = new GameObject("VfxSelfTestHold");

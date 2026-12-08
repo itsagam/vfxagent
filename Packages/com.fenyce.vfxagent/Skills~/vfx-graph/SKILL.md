@@ -73,6 +73,8 @@ n-th block with that name (0-based).
   validation error as `INVALID [...]`, the badges the graph window shows); print a Describe dump into the report.
   Subgraph nodes include their `m_Subgraph` asset path. An input fed by a parameter shows `<- P:<name>` (the `link2`
   source syntax); one fed by an operator shows `<- O<n>.<slot>`. Each system shows its title and `space=Local|World`.
+  A spaceable input in World space shows `[World]`, and an output shows its `cullMode` even when its Shader Graph
+  hides it.
 - `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels and render shaders.
 
 **Contexts and blocks**
