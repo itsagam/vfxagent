@@ -116,7 +116,7 @@ n-th block with that name (0-based).
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
   `Random=Uniform` or `PerComponent`.
-- Its name nicifies the attribute and shows its composition and randomness:
+- A Set Attribute block's name nicifies the attribute and shows its composition and randomness:
   `|Set|_Spark Seed X|Random Uniform` for a custom `SparkSeedX`; `|Add|_Velocity` with `Composition=Add`;
   `|Multiply|_Size` in an output with `Composition=Multiply`; `|Add|_Angle.XYZ` and `|Add|_Angle.Z` with `channels=`;
   `|Set|_Position|From Source` with `Source=Source`.
