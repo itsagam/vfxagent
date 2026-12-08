@@ -5,17 +5,9 @@ description: Inspect, diagnose, fix and author Unity VFX Graph (.vfx) assets in 
 
 # VFX Graph via vfxagent
 
-vfxagent edits VFX Graph assets the way the VFX Graph window does. Its `Editor/` holds an editor-only assembly named
-**`Unity.Testing.VisualEffectGraph.Editor`**, a name in the VFX Graph package's `InternalsVisibleTo` list
-(`com.unity.visualeffectgraph/Editor/PackageInfo.cs`), so it can use the package's internal editor API (VFXGraph,
-VFXContext, VFXBlock, VFXSlot, VFXParameter, compile, error reporter). Code run directly by `unity command script eval`
-cannot see those internals: anything that needs them belongs in the package (`VfxGraphOps.cs`, `VfxGraphTool.cs`).
-Engine-internal types are hidden even from this assembly (VisualEffectResource, VisualEffectObject, VFXCompilationMode,
-VisualEffectAssetDesc): the package reaches them through reflection (see `LoadGraph`, `CompileReportToFile`).
-
-A project loads vfxagent from a clone of its repository (a git submodule, say), through
-`"com.fenyce.vfxagent": "file:<clone>/Packages/com.fenyce.vfxagent"` in `Packages/manifest.json`, so the package can be
-changed in place; installed as a git package instead, it is a read-only copy in `Library/PackageCache/`.
+Code run by `unity command script eval` cannot see VFX Graph's internal editor API: anything that needs it belongs in
+the package (`VfxGraphOps.cs`, `VfxGraphTool.cs`). Engine-internal types are hidden even there: reach them through
+reflection, as `LoadGraph` does.
 
 ## How to work
 
@@ -23,12 +15,7 @@ changed in place; installed as a git package instead, it is a read-only copy in 
    and links, exposed parameters, operators, validation errors. A wrong name in a script lists the valid ones, but
    reading first saves the round trip.
 2. **Start from something that works.** `copy` a template or a working effect, once; later scripts `open` the copy.
-   Before building a new effect, read `RECIPES.md` beside this file: tested techniques (per-particle hash randomness,
-   start fully formed, individual drift, galaxy clumps, emergent filaments, touch ripples, floor collision, twinkle,
-   skinned points baked to a texture for several bodies, restyle without touching behaviour, inward homing after
-   Turbulence, a shader and a VFX sharing one procedural edge, holding runtime values, a flipbook card on one particle
-   with its own heat, a streak that follows a moving object, a far effect kept a few pixels wide, the camera position
-   in a Local-space system, budget).
+   Before building a new effect, read [RECIPES.md](RECIPES.md).
 3. **Make the whole change one script** (op reference below) and end it with `save`. A failing line stops the script
    and rolls the graph back to its last checkpoint (after `copy`, `open`, `newsubgraph` or `save`), so a fixed script
    can be run again as it is; edits made after the last `save` are discarded when the script ends, and the report says
@@ -51,22 +38,22 @@ unless `--timeout <seconds>` raises it; with `--result-only` its result is a JSO
 - `VfxGraphTool.Describe(path, compile:false)` - the readable dump `describe` prints. Fast.
 - `VfxGraphTool.DescribeToFile(path, outFile)` / `CompileReportToFile(path, outFile)` / `ForceReimportToFile(path, outFile)`
   run on a later editor tick and write a report file. `CompileReportToFile` compiles like the importer (Runtime mode)
-  and lists the compiled systems. Use forward-slash paths (`cygpath -m`). Every job is kept in SessionState (it survives
-  a domain reload), driven by both `EditorApplication.update` and `delayCall`, and always writes its file (`FAILED: ...`
-  on an exception). A report still missing after a few seconds: `VfxGraphTool.RunPendingJobs()` runs the pending jobs
-  at once and says how many it ran (`no pending jobs`: they already ran, so check the path).
-- `FixOwnerOrder(path)` - reorders particle data owners (Init, Update, Output) and saves.
-- `Save(graph)` (internal) - writes through `VisualEffectResourceExtensions.WriteAssetWithSubAssets`, like the window's Save.
+  and lists the compiled systems. Use forward-slash paths (`cygpath -m`). Every job survives a domain reload and always
+  writes its file (`FAILED: ...` on an exception). A report still missing after a few seconds:
+  `VfxGraphTool.RunPendingJobs()` runs the pending jobs at once and says how many it ran (`no pending jobs`: they
+  already ran, so check the path).
 
 ## Op reference
 
-One op per line, `#` comments, names with spaces quoted. The header of `Editor/VfxGraphOps.cs` is the source of truth.
+One op per line, `#` comments, names with spaces quoted.
 
 **Selecting.** Contexts: `Spawn` / `Init` / `Update` / `Output`, or `Output:<TypeName>` (e.g. `Output:VFXURPLitMeshOutput`);
 `<Kind>@<name>` picks one by its label or its system's title (e.g. `Spawn@spawn Circle U`, `"Output@Glow out"`); `#<id>`
-picks a context made earlier in the same script by `addctx`, `addvariant ctx`, `addsubgraph ctx` or `clippaste`. Contexts
-made by a script have no label or title once it ends, and two outputs of one system differ only by label: give them
-one with `label` and `title` so later scripts can select them. Blocks: the block's name (substring ok); `"name#n"` = the
+picks a context made earlier in the same script by `addctx`, `addvariant ctx`, `addsubgraph ctx` or `clippaste`;
+`<Kind>@<name>[n]` picks the n-th (0-based) context it names, such as a system's second output, and `<Kind>[n]` the
+n-th context of that kind, titled or not. Contexts
+made by a script have no label or title once it ends: give them one with `label` and `title` so later scripts can
+select them. Blocks: the block's name (substring ok); `"name#n"` = the
 n-th block with that name (0-based).
 
 **Graphs**
@@ -80,14 +67,14 @@ n-th block with that name (0-based).
 - `save` / `compile` / `describe` - save; print a Runtime-mode compile report (systems compiled, and every model
   validation error as `INVALID [...]`, the badges the graph window shows); print a Describe dump into the report.
   Subgraph nodes include their `m_Subgraph` asset path. An input fed by a parameter shows `<- P:<name>` (the `link2`
-  source syntax); one fed by an operator shows `<- O<n>.<slot>`.
-- `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels and render shaders (each
-  generated kernel is compiled as a temporary .compute asset, then deleted).
+  source syntax); one fed by an operator shows `<- O<n>.<slot>`. Each system shows its title and `space=Local|World`.
+- `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels and render shaders.
 
 **Contexts and blocks**
 - `addctx <ContextType> <id> [setting=value ...]` - new context; select it as `#<id>` in later lines.
   e.g. `addctx VFXURPLitPlanarPrimitiveOutput lit1 uvMode=Flipbook blendMode=Opaque`
-- `addblock <ctx> <BlockType> [setting=value ...]` - append a new block to the context.
+- `addblock <ctx> <BlockType> [setting=value ...] [as=<id>]` - append a new block to the context; later lines select
+  it as `#<id>`.
   e.g. `addblock Init PositionMesh sourceMesh=SkinnedMeshRenderer`  |  `addblock Output Orient mode=FixedAxis`
 - `addvariant <ctx|op|block> "<libraryName>" <id|ctx> [setting=value ...]` - new node from a VFXLibrary descriptor,
   picked by the EXACT name the VFX Graph node search shows (quote names with spaces or `|`; it tells apart entries that
@@ -104,12 +91,14 @@ n-th block with that name (0-based).
 - `linkflow <fromCtx> <toCtx>` - flow link (e.g. Update -> new Output). e.g. `linkflow Update #lit1`
 - `unlinkflow <fromCtx> <toCtx>` - remove that one flow link; errors if the contexts are not flow-linked. `removectx`
   already unlinks everything, so this is for rewiring a graph in place.
-- `removectx <ctx>` - delete a context, its flow and data links (its blocks' too) first, then a UI sanitize (so group
-  contents drop it). e.g. `removectx Output`
+- `removectx <ctx>` - delete a context, its flow and data links (its blocks' too) first. e.g. `removectx Output`
 - `removeblock <ctx> "<block>"` - delete a block and its links. `enable` / `disable <ctx> "<block>"` - toggle one; a
   disabled block keeps its input links.
 - `dataspace <ctx> <Local|World>` - coordinate space of the whole particle system (the Space setting of its contexts).
   e.g. `dataspace Init World`
+- `tocomposed <ctx> asset:<path.shadergraph>` - remake an output on Shader Graph's old VFXTarget as a composed one on
+  that Shader Graph, keeping its blocks, settings, flow, and each input whose name and type the new one has. Unity 6.6
+  draws no mesh output on the old VFXTarget: the compile report marks it INVALID (DeprecatedOldShaderGraph).
 
 **Values and settings**
 - `set <ctx> "<block>" <slot>=<value> ...` - block input values. Slot names may be dotted sub-slot paths:
@@ -126,19 +115,23 @@ n-th block with that name (0-based).
   e.g. `opsetting Random[0] constant=false`
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
-  `Random=Uniform` or `PerComponent`. Its name nicifies the attribute and shows its composition and randomness:
+  `Random=Uniform` or `PerComponent`.
+- Its name nicifies the attribute and shows its composition and randomness:
   `|Set|_Spark Seed X|Random Uniform` for a custom `SparkSeedX`; `|Add|_Velocity` with `Composition=Add`;
   `|Multiply|_Size` in an output with `Composition=Multiply`; `|Add|_Angle.XYZ` and `|Add|_Angle.Z` with `channels=`;
-  `|Set|_Position|From Source` with `Source=Source`. A block name selects by its start, so `|Add|_Angle` picks whichever
-  `|Add|_Angle...` block comes first: give the whole name. Position takes no `channels=`: link a value into one axis by
-  its sub-slot, `B:<ctx>/|Set|_Position/_Position.position.x`.
+  `|Set|_Position|From Source` with `Source=Source`.
+- A block name selects by its start, so `|Add|_Angle` picks whichever `|Add|_Angle...` block comes first: give the
+  whole name.
+- Position takes no `channels=`: link a value into one axis by its sub-slot, `B:<ctx>/|Set|_Position/_Position.position.x`.
 - An operator's output slot is its nicified name: `addop VFXAttributeParameter rot attribute=PsRotation` gives
-  `"O:rot.Ps Rotation.z"` (quoted, for the space) and `position` gives `O:pos.Position.x`. `Random`'s inputs are `Min`
-  and `Max`. The library has no vector `Multiply`: a vector linked into its float input keeps only x, with no error, so
-  scale a vector one component at a time.
+  `"O:rot.Ps Rotation.z"` (quoted, for the space) and `position` gives `O:pos.Position.x`.
+- `Random`'s inputs are `Min` and `Max`.
+- The library has no vector `Multiply`: a vector linked into its float input keeps only x, with no error, so scale a
+  vector one component at a time.
 
 Values: `0.3` `12` `true` `(0,-4,0)` `(r,g,b,a)` `aabox(cx,cy,cz;sx,sy,sz)` `gradient:white-fade`
 `gradient:0=r,g,b,a;0.1=r,g,b,a` (HDR allowed) `curve:0=1;0.7=0.5;1=0` (AnimationCurve keys time=value, smoothed).
+`time=value/in/out` keeps those tangents; `/inWeight/outWeight` weights them.
 `asset:Assets/x.png` loads a project path through the AssetDatabase (not a GUID or name); quote it whole when the path
 has spaces (`"asset:Assets/VFX/My Texture.png"`). `builtin:Quad` is one of Unity's built-in meshes (Quad, Cube, Sphere,
 Capsule, Cylinder, Plane), which have no asset path.
@@ -165,32 +158,32 @@ Capsule, Cylinder, Plane), which have no asset path.
   `attr delete "<name>"` / `attr order "<name>" <int>` - custom attributes.
 - `addop <OperatorType> <id> [setting=value ...]` - new operator, referred to by `<id>` later in the script
   (`Subtract`, `Divide`, `Saturate`, `Multiply`, ...). An unnamed output slot appears as `(unnamed)` in the report.
-- `removeop <OperatorType[#n]|#id>` - delete an operator and its data links, then a UI sanitize (so it also leaves
-  graph groups). e.g. `removeop Subtract`  |  `removeop Saturate#2`  |  `removeop #sub1`
+- `removeop <OperatorType[#n]|#id>` - delete an operator and its data links. e.g. `removeop Subtract`  |
+  `removeop Saturate#2`  |  `removeop #sub1`
 
 **Links** - quote a spec with spaces WHOLE: `"B:Init/Dust Spawn/_Center"`, not `B:Init/"Dust Spawn"/_Center`.
 - `link2 <src> <dst>` - link an output to an input. src: `P:<param>` | `O:<id>[.slot]` | `B:<ctx>/<block>/<slot>` (a
   block's output, such as a Trigger Event's `evt`); dst: `Op:<id>.<slot>` |
   `B:<ctx>/<block>/<slot>` | `C:<ctx>/<slot>` | `P:<output param>`. An `<id>` may also be an existing operator's type: `O:Multiply`, `Op:Multiply#1.b`. Subgraph operator slot names are its exposed input and
   output parameter names. Link into one component of a vector input with its sub-slot: `link2 O:age "C:Output@Spark/_Data.x"`.
-  `P:<name>` as a DESTINATION is a subgraph's interface: a parameter with `isOutput == true` (made by `subparam out`)
-  has no output slot, so an internal producer is linked into its `inputSlots[0]`; a non-output parameter is an error
-  there. e.g. `link2 P:Wind B:Init/Velocity/velocity`  |  `link2 O:density1.Result Op:mul1.a`  |  `link2 O:mul1 P:Result`
+  `P:<name>` as a destination must be a subgraph output parameter (`subparam out`).
+  e.g. `link2 P:Wind B:Init/Velocity/velocity`  |  `link2 O:density1.Result Op:mul1.a`  |  `link2 O:mul1 P:Result`
 - `link "<param>" <ctx> "<block>" <slot>` / `linkop "<param>" <OperatorType> <slot>` / `linkctx "<param>" <ctx> <slot>` -
   link an exposed parameter to a block, operator or context input (e.g. a mesh output's mesh).
 - `unlink <dst>` - remove the data links on that input (`VFXSlot.UnlinkAll`); errors if nothing is linked. `unlink <src>
   <dst>` removes only the link from that source; compound slots link per sub-slot (`arcSphere.sphere.center`), so pass
   the exact endpoint you linked. `unlink? ...` (same arguments) only logs `nothing linked` and goes on: use it to clean
   up links that may or may not exist.
+- `repoint P:<param> <src>` - move every link leaving a parameter to `<src>`, such as an attribute's Get.
 
 **Custom HLSL** ([Custom HLSL](#custom-hlsl) says how to write it)
 - `hlsl <ctx> "<block name>" file=<path> function=<name> [relink=byname|none]` - add or update a Custom HLSL block using
   a .hlsl file. Its inputs are the function's parameters with a `_` prefix (`_Radius`). On an UPDATE every input is
-  unlinked first (the swapped slots kept their links by POSITION, so a changed signature left inputs linked to the old
-  parameter at that position); `relink=byname` (default) then relinks each old link to the input of the same name,
+  unlinked first; `relink=byname` (default) then relinks each old link to the input of the same name,
   `relink=none` leaves every input unlinked. The log names each input's source (`_Gain<-P:Gain, _Extra`) and lists
   the old links that found no input (`dropped old links: _Amount<-P:Amount`). Link every new input explicitly
-  (`link2 P:Gain "B:Update/My Block/_Gain"`). A file written to disk in the same session is imported first. The op
+  (`link2 P:Gain "B:Update/My Block/_Gain"`). `at=<index>` puts a new block at that place in its context: `at=0`
+  first. A file written to disk in the same session is imported first. The op
   FAILS (and rolls back) when the block reports a validation error (e.g. "The attribute `stripIndex` is not writable"),
   since such a block is skipped at compile time while the compile report says success. It WARNS when the file defines
   several attribute functions.
@@ -235,15 +228,17 @@ Capsule, Cylinder, Plane), which have no asset path.
 ### Spawning
 - **A Spawn context loops** over its `LoopDuration`: a `Single Burst` fires again each loop, refilling strips or adding
   particles. To play once: `setting Spawn loopDuration=Constant loopCount=Constant` and
-  `setctx Spawn LoopDuration=<s> LoopCount=1`. `"Single Burst#1"` selects the second burst.
+  `setctx Spawn LoopDuration=<s> LoopCount=1`.
 - **Its times count from the current loop's start,** which is 0 on the spawner's first frame and restarts at 0 when
   `DelayBeforeLoop` or a loop ends, losing the rest of that frame: a looping spawner falls behind every loop, and a burst
-  after a delay comes a frame late (measured). `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is waited out
-  before every loop; a burst's `Delay` and the `SpawnState` operator's `SpawnTotalTime` count from its loop's start. For
-  a delay before the first loop only, or loops that keep time, use one endless loop (`setting Spawn
+  after a delay comes a frame late.
+- `DelayBeforeLoop` (`setting ... delayBeforeLoop=Constant`) is waited out before every loop; a burst's `Delay` and the
+  `SpawnState` operator's `SpawnTotalTime` count from its loop's start.
+- For a delay before the first loop only, or loops that keep time, use one endless loop (`setting Spawn
   loopDuration=Infinite`): a `Periodic Burst` (`addblock <ctx> VFXSpawnerBurst repeat=Periodic`) fires every `Delay` from
-  its start without drifting. A rate that follows a curve along a loop: `SampleCurve` at `SpawnTotalTime / LoopDuration`
-  (in an endless loop, `Fractional` of `SpawnTotalTime` / the loop's length), into `Constant Spawn Rate`'s `Rate`.
+  its start without drifting.
+- A rate that follows a curve along a loop: `SampleCurve` at `SpawnTotalTime / LoopDuration` (in an endless loop,
+  `Fractional` of `SpawnTotalTime` / the loop's length), into `Constant Spawn Rate`'s `Rate`.
 - **Re-init from C# when a data size changes** (a burst count that depends on runtime data).
 - **A burst's count can be random**: `addblock <spawn> VFXSpawnerBurst spawnMode=Random`, then `Count=(least,most)`. The
   spawn count keeps its fraction from one burst to the next, so it averages (least + most) / 2.
@@ -252,11 +247,12 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **One system's particles start another's through a GPU event**: a `TriggerEvent` block in the starting system
   (`addblock <ctx> TriggerEvent mode=Always|OverTime|OverDistance|OnDie|OnCollide`, named `Trigger Event|On Die` and so
   on), `addvariant ctx "GPU Event" <id>`, `link2 "B:<ctx>/Trigger Event|On Die/evt" "C:#<id>/evt"`, then `linkflow #<id>`
-  to the started system's Initialize, which has no Spawn context. In Initialize, `Always` fires once per particle, at
-  its birth; `OnDie` goes in Update. `OverTime` and `OverDistance` go in Update too and fire at most one event a frame
-  unless `clampToOne=false`; `OverDistance` counts the particle's move that frame when placed after every block that
-  moves it. A started particle has no index among those its event starts (`spawnIndex` counts all those started that
-  frame). The block's `count` is per particle: a per-particle `Random` fed into it gives a random count (a float into it is
+  to the started system's Initialize, which has no Spawn context.
+- In Initialize, `Always` fires once per particle, at its birth; `OnDie` goes in Update.
+- `OverTime` and `OverDistance` go in Update too and fire at most one event a frame unless `clampToOne=false`;
+  `OverDistance` counts the particle's move that frame when placed after every block that moves it.
+- A started particle has no index among those its event starts (`spawnIndex` counts all those started that frame).
+- The block's `count` is per particle: a per-particle `Random` fed into it gives a random count (a float into it is
   truncated).
 - **A GPU event's particles in a strip system join their source particle's strip** (its index), so `stripCapacity`
   must cover the source's capacity. In their Initialize, `particleCountInStrip` counts every strip's new particles, not
@@ -271,6 +267,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Initialize's `bounds`** (AABox) are in system space; a graph copied from a small object keeps its tiny bounds.
 - **An attribute is readable or writable in a later context only if the system stores it**: set it in Initialize first
   (`addblock Init SetAttribute attribute=alpha`). `age` is stored as soon as lifetime or age is used.
+- **A particle no block gives a lifetime never dies:** it stays until the effect stops.
 - **Per-particle randomness**: a `Random` operator with `seed=PerParticle constant=true` fed into the input that needs it,
   Custom HLSL included. A hash of an attribute repeats on every particle when that attribute is the same on all of them
   (a constant lifetime). Two such operators give the same value unless their `seed` inputs differ.
@@ -283,17 +280,17 @@ Capsule, Cylinder, Plane), which have no asset path.
   `param graphicsbuffer` + `VisualEffect.SetGraphicsBuffer` and a `StructuredBuffer<T>` HLSL parameter.
 
 ### Custom HLSL
-- **One function per .hlsl file, unless all its functions touch only attributes every system using it stores** (e.g. `Assets/VFX/MyEffect.hlsl`), referenced by the block: every block includes the
-  WHOLE file in its own context, so a second function that touches an attribute that context does not store breaks
-  the other block's GPU compile ("invalid subscript").
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
-  or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'" while the compile
-  report says success. Store it first ([Particles and attributes](#particles-and-attributes)).
+  or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'". Store it first
+  ([Particles and attributes](#particles-and-attributes)).
+- **One function per .hlsl file**, unless every system using it stores every attribute its functions touch: each block
+  includes the WHOLE file.
 - **One context reads a GraphicsBuffer one way:** a Sample Graphics Buffer and a Custom HLSL `StructuredBuffer<T>`
   reading the same buffer in one context fail the import with "Diverging type usage for GraphicsBuffer".
-- **Custom HLSL takes a variadic attribute by its components:** write `angleX`, `angleY` and `angleZ`, never `angle`.
-- **A particle no block gives a lifetime never dies:** it stays until the effect stops.
-- **`scale` is variadic**: read and write `scaleX`, `scaleY`, `scaleZ`.
+- **Custom HLSL takes a variadic attribute by its components:** `angleX`/`angleY`/`angleZ`, never `angle`; the same for
+  `scale`.
+- **A Shader Graph output's Custom HLSL cannot read a StructuredBuffer of a [VFXType] struct:** its shader fails with
+  "unrecognized identifier", which gpucheck does not report. Give the output what it needs in attributes set in Update.
 
 ### Outputs
 - **A quad output with no Orient block lies in its system's XY plane,** edge-on to a camera that looks along Y: add
@@ -352,14 +349,13 @@ Capsule, Cylinder, Plane), which have no asset path.
   spawner whose systems draw nothing is compiled out.
 - **Draw cost, measured**: `VFXManager.GetBatchedEffectInfo(asset)` gives a graph's instancing batches; `ProfilerRecorder`
   on `ProfilerCategory.Render` "Draw Calls Count" and "SetPass Calls Count" the draw cost. Copies of one graph stay one
-  batch, and add no SetPass calls, whatever their exposed values. A texture that differs between copies can add draw
-  calls: 24 copies of a three-output graph with sorting off took 24 draws alike, and 48 once any differed in a texture,
-  however many textures. The same looks as three separate graphs took 3 batches, 40 draws and 40 SetPass calls.
+  batch with no extra SetPass calls, whatever their exposed values; copies that differ in any texture double the draw
+  calls; separate graphs each add a batch and SetPass calls.
 
 ## When something is wrong
 - **`success=True` with 0 systems**: a system compiles only if its particle data's owner list starts with its Init and
   ends with an Output (`VFXDataParticle.CanBeCompiled`); otherwise it is skipped with no error anywhere.
-  `FixOwnerOrder(path)` repairs the order.
+  `FixOwnerOrder(path)` repairs the order and saves.
 - **Particles simulate but nothing renders**: a disconnected Output gets its own empty particle data.
 - **Nothing spawns**: a slot value referencing the wrong asset (a mesh from another model, by its triangle count) kills
   spawning silently: check the slot values.
@@ -369,12 +365,12 @@ Capsule, Cylinder, Plane), which have no asset path.
 
 ## Editing internals
 For what no op covers, from code in this package:
-- Load with `LoadGraph(path)`, edit, `Save(graph)`, then `CompileReportToFile` to confirm systems > 0. Run long edits
-  through `VfxGraphTool.RunLater` like the `...ToFile` calls.
+- Load with `LoadGraph(path)`, edit, `Save(graph)`, then `CompileReportToFile` to confirm systems > 0. A long edit
+  needs its own job kind in `RunPendingJobs`, scheduled with `RunLater(kind, arg, outFile)`.
 - Toggle a block: `SetEnabled(block, bool)` (writes `block.activationSlot.value`; `VFXBlock.enabled` is read-only).
 - Slot values: `Input(model, "name").value = ...`; links: `inputSlot.Link(outputSlot)`. `Input` lists the real slot
   names when a name is wrong.
-- New exposed parameter: `AddExposedParameter<T>(graph, name, value)` (CreateInstance<VFXParameter> + Init(type)).
+- New exposed parameter: `AddExposedParameter<T>(graph, name, value)`.
 - Custom HLSL block: `CreateInstance<CustomHLSL>()`, `context.AddChild`, `sourceCode = code`, then
   `SelectHlslFunction(block, "Fn")`: it runs the FIRST function by default.
 
@@ -382,10 +378,8 @@ For what no op covers, from code in this package:
 - **Give every fix a self-test case** in `VfxSelfTest.cs` that fails without it: check for the fixed result, not for a
   value the default already has (a mesh output's default mesh is the Cube), and avoid wants that also match a success
   text ("shader error" is inside "no shader errors").
-- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass (`89/89`, or the current
-  total), and `VfxCoverage.Run`.
+- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass, and `VfxCoverage.Run`.
 - **Compute shader messages are filled lazily**: `ShaderUtil.GetComputeShaderMessages` is empty until the kernel is
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.
 - **This skill lives only here**, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
-  describes, and fold what it teaches into the section where an agent needs it. A project loads it through a symbolic
-  link to this folder, `.claude/skills/vfx-graph`, kept in its repository.
+  describes, and fold what it teaches into the section where an agent needs it.

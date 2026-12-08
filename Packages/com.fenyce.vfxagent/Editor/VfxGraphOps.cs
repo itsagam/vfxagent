@@ -6,68 +6,7 @@
 // so partial edits never stay in memory; so do edits a script makes after its last save (the report says so).
 // Refused during Play mode.
 //
-// Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
-// Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
-// and <Kind>@<name>[n] the n-th (0-based, in graph order) of those it names, e.g. "Output@Sparks[1]" for a system's second output,
-// and <Kind>[n] the n-th context of that kind, titled or not, e.g. "Init[2]",
-// or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name, or #<id> for one addblock ... as=<id> made.
-//   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it),
-//                                            and gets its original file back unless the script saves after the copy
-//   open <path.vfx>                          target an existing graph
-//   newsubgraph <operator|block> <path>      create an empty .vfxoperator/.vfxblock and make it the target (block gets its VFXBlockSubgraphContext)
-//   subparam <in|out> <type> "<name>" [default]   add an exposed input or isOutput interface parameter in the current graph
-//   enable  <ctx> "<block>"   /  disable <ctx> "<block>"
-//   removeblock <ctx> "<block>"             remove a block from a context
-//   set <ctx> "<block>" <slot>=<value> ...   block input values
-//   setctx <ctx> <slot>=<value> ...          context input values (e.g. bounds=aabox(0,6,0;50,24,50))
-//   setop <OperatorType>[#n] <slot>=<value> ...  operator input values (first, or n-th, operator of that type)
-//   Slot names may be dotted sub-slot paths: arcSphere.sphere.center (unnamed top slot: .center)
-//   setting <ctx> ["<block>"] <name>=<value> ...  model settings (not slots): enums by name, e.g. blendMode=Additive
-//                            shaderGraph=asset:<path.shadergraph> gives a Shader Graph output its shader (its properties become inputs);
-//                            vfxSystemSortPriority=<n> is the output's place in the effect's draw order (lowest first)
-//   label <ctx> "<text>"     a context's label (selects it as <Kind>@<text>)
-//   title <ctx> "<text>"     the title of the particle system a context belongs to (selects its contexts as <Kind>@<text>)
-//   param <float|int|bool|vector3|vector4|color|mesh|texture2d|gradient|curve|skinnedmesh|transform|graphicsbuffer> "<name>" [value]   create or update an exposed parameter
-//                            (vector4/color values: (r,g,b,a) or (r,g,b) with a=1; HDR > 1 allowed)
-//                            (graphicsbuffer: set from C# with VisualEffect.SetGraphicsBuffer; read it in Custom HLSL as StructuredBuffer<T>)
-//   addblock <ctx> <BlockType> [setting=value ...] [as=<id>]   append a new block (e.g. PositionMesh sourceMesh=SkinnedMeshRenderer); select it as #<id> later in the script
-//   addctx <ContextType> <id> [setting=value ...]   new context, e.g. VFXLitPlanarPrimitiveOutput uvMode=Flipbook blendMode=Opaque; select it as #<id> in later lines
-//   linkflow <fromCtx> <toCtx>   flow link (Update -> new Output); unlinkflow <fromCtx> <toCtx>   remove that flow link
-//   removectx <ctx>   delete a context (unlinks its flow and data links, its blocks' too, first)
-//   tocomposed <ctx> asset:<path.shadergraph>   remake an old Shader Graph output (deprecated VFXTarget) as a composed one on that Shader Graph, keeping
-//                            its blocks, settings, flow, and each input value and link whose name and type the new one has
-//   opsetting <OperatorType[#n]> name=value ...   settings of an existing operator (value may be asset:<path>)
-//   addop <OperatorType> <id> [setting=value ...]   new operator (Random seed=PerParticle constant=true, Subtract, Divide, Saturate, OneMinus, Multiply, ...)
-//   removeop <OperatorType[#n]|#id>   delete an operator (unlinks its data links, then cleans UI groups)
-//   clipcopy O:<id|Type[#n]> | P:<param> | C:<ctx> | B:<ctx>/<block> ...   copy to a static clipboard (survives open and Apply calls)
-//   clippaste [<dx> <dy>]   paste contexts/operators/parameters (default offset 40 40); operators become paste1, contexts #pastectx1, ...
-//   clippaste into <ctx>    append a blocks-only clipboard (B: items) to a compatible target context
-//   tosubgraph <path.vfxoperator> O:<id|Type[#n]> | P:<param> ...   move the selected operators/parameter nodes into a NEW
-//            subgraph operator asset and replace them with one subgraph node (script id sub1); boundary links become its inputs/outputs
-//   addsubgraph op <asset path> <id>   /   addsubgraph block <ctx> <asset path>   /   addsubgraph ctx <asset path> <id>   reference an existing subgraph asset
-//   addvariant <ctx|op|block> "<libraryName>" <id|ctx> [setting=value ...]   new node from a VFXLibrary descriptor, picked by the exact name the VFX Graph node search shows (quote names with spaces or '|'; disambiguates entries that share a type: Log/Log2/Log10, Normalize/Safe Normalize, 'Output Particle|...'); a trailing 'Name#k' (1-based) picks the k-th descriptor with that name in the kind's list order (And#2 = 2nd 'And'). ctx/op: 2nd=name, 3rd=id; block: 2nd=ctx, 3rd=name.
-//   link2 <src> <dst>        src: P:<param> | O:<id>[.slot]    dst: Op:<id>.<slot> | B:<ctx>/<block>/<slot> | C:<ctx>/<slot> | P:<output param>   (quote specs with spaces; <id> may also be an existing operator's type, Multiply or Multiply#1)
-//   repoint P:<param> <src>  move every link leaving an input parameter to <src> (O:<id>[.slot] | P:<param>), e.g. to an attribute's Get
-//   (hlsl ... at=<index> puts a new Custom HLSL block at that place in its context: at=0 first)
-//   unlink <dst>             remove every data link into an input (same dst syntax); unlink <src> <dst> removes just that one link
-//   unlink? ...              same, but nothing linked is only logged instead of stopping the script
-//                            (quote a spec with spaces WHOLE: "B:Init/Dust Spawn/_Center", not B:Init/"Dust Spawn"/_Center)
-//   setin <dst> <value>      set a value on an operator / block / context input slot (same dst syntax)
-//   space <ctx> "<block>" <slot> <None|Local|World>   set a spaceable slot's space (e.g. a skinned mesh transform -> World)
-//   dataspace <ctx> <Local|World>   coordinate space of the particle system (the Space setting of its contexts)
-//   link "<param>" <ctx> "<block>" <slot>   /  linkop "<param>" <OperatorType> <slot>   /  linkctx "<param>" <ctx> <slot>
-//   hlsl <ctx> "<block name>" file=<path> function=<name> [relink=byname|none]   add or update a Custom HLSL block using a .hlsl file
-//                            (on update every input is unlinked, then byname (default) relinks the old links to inputs of the same
-//                            name, none leaves all inputs unlinked; the log prints each input's source as Name<-P:Param)
-//                            (imports a file just written to disk; fails if the block reports an error, e.g. "attribute is not writable";
-//                            warns when the file holds several functions: every block compiles the WHOLE file in its own context)
-//   refreshparents <subgraph asset path>    PrepareGraph + force reimport every root .vfx in Assets that depends on the subgraph
-//   paramlist [unused]   list input parameters and what each feeds (unused: only those linked to nothing)
-//   paramprune [disabled]   delete input parameters linked to nothing (disabled: also those that only feed disabled blocks)
-//   save   |   compile   |   describe
-//   gpucheck   compile the graph and report the GPU shader errors of its compute kernels and render shaders (they never reach the compile report)
-// Values: 0.3  12  true  (0,-4,0)  asset:Assets/x.png  builtin:Quad  aabox(cx,cy,cz;sx,sy,sz)  gradient:white-fade
-//         curve:0=1;0.7=0.5;1=0  (AnimationCurve keys time=value, smoothed; time=value/in/out keeps those tangents, /inWeight/outWeight weights them)
+// The ops and their syntax: Skills~/vfx-graph/SKILL.md, Op reference.
 using System;
 using System.Collections.Generic;
 using System.Globalization;

@@ -9,6 +9,12 @@ and the version follows [Semantic Versioning](https://semver.org/).
 ### Added
 - `link2` takes a block's output as its source, `B:<ctx>/<block>/<slot>`: a Trigger Event block's GPU event into a GPU
   Event context, so one system's particles can start another's. Self-test case `link_block_output`.
+- `tocomposed <ctx> asset:<path.shadergraph>`: an output on Shader Graph's old VFXTarget remade as a composed one,
+  keeping each input the new one has.
+- `repoint P:<param> <src>`: every link leaving a parameter moved to another source.
+- `hlsl ... at=<index>`: a new Custom HLSL block put at that place in its context.
+- `<Kind>@<name>[n]` and `<Kind>[n]` selectors: the n-th context a name picks, or of a kind, titled or not.
+- `describe` gives each system's space. Self-test cases for each.
 
 ## [0.1.4] - 2026-12-05
 

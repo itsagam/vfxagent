@@ -1,15 +1,8 @@
-# VFX Graph recipes (tested in a real project, 2026-11-17)
-
-Techniques that worked while building a 4M-particle GPU dust field, touch ripples, a restyled ember graph,
-particles that form skinned bodies and a flipbook played on one particle. Each Custom HLSL block uses a `.hlsl` file
-([Custom HLSL](SKILL.md#custom-hlsl)) and is added with
-`hlsl <ctx> "<block>" file=<path> function=<name>`.
-Link every input explicitly afterwards (`link2 P:<param> "B:<ctx>/<block>/_<input>"`) and check the `<-P:<param>` list
-in the `hlsl` log line. Custom HLSL inputs are the function's parameters with a `_` prefix (`_Radius`).
+# VFX Graph recipes
 
 ## Per-particle randomness in a script-added block
-`seed` and `particleId` are not stored for a script-added block (reading them fails the GPU compile with
-"invalid subscript"). Hash the random lifetime instead: use a `Set Lifetime Random` with **Min != Max**.
+For many random numbers per particle in one block, hash its random lifetime (a `Set Lifetime Random` with
+**Min != Max**; [why](SKILL.md#particles-and-attributes)).
 
 ```hlsl
 float MyRand(inout uint n)   // PCG hash, 0..1
@@ -67,7 +60,7 @@ attributes.position += v * DeltaTime;         // position, so velocity-based blo
 C# keeps the last N touches (8 worked) as params: `Wave i Position` (vector3) and `Wave i Time` (float, in the same clock
 as a `Time` param). Per particle and wave: `r = distance`, `since = Time - t0 - r / Speed`; once `since >= 0`,
 `glow += exp(-since / Fade) * exp(-r / Range)`. Then `color = base * lerp(BaseLevel, 1, saturate(glow))`.
-(`param vector4` exists since 0.1.3, so position + time can also travel as one float4.)
+(Position and time can also travel as one `param vector4`.)
 
 ## Floor collision
 The LAST Update block: within `Margin` above the floor push up softly (`v.y += Repel * (1 - h / Margin) * dt`); below
@@ -76,7 +69,6 @@ the floor clamp `p.y = FloorY` and reflect `v.y = -v.y * Bounce` when moving dow
 ## Per-particle twinkle
 `hz = lerp(SpeedMin, SpeedMax, MyRand(n))`, `phase = MyRand(n) * 2pi`,
 `alpha = 1 - Amount + Amount * pow(0.5 + 0.5 * sin(age * hz * 2pi + phase), Sharpness)` (1 = soft breathing, 6 = flash).
-Writing `attributes.alpha` from Update needs alpha STORED: `addblock Init SetAttribute attribute=alpha` first.
 
 ## Skinned points baked to a texture (several bodies in one effect)
 The built-in skinned-mesh sampling takes one renderer per graph. For several bodies in ONE effect:
@@ -84,16 +76,15 @@ The built-in skinned-mesh sampling takes one renderer per graph. For several bod
    renderer has skinned once; Dispose it after use).
 2. A small compute shader copies N chosen vertices (an index buffer picked at random once) into a float RenderTexture:
    row m = body m, texel k = point k, xyz = world position (through the root bone matrix), w = a per-body level (form 0..1).
-3. The graph gets it as `param texture2d "Points"` (a RenderTexture is accepted by `VisualEffect.SetTexture`); Custom HLSL
-   input `VFXSampler2D Points`, read with `Points.t.Load(int3(k, m, 0))`.
+3. The graph reads it as per-point data ([Particles and attributes](SKILL.md#particles-and-attributes)): row m, texel k.
 4. Each particle picks body m and point k from its lifetime hash (so it keeps its place) and lerps onto it with
    `saturate(f * f * Pull * dt)`, `velocity *= 1 - f`; when the level drops it is let go.
 
 ## Restyle a graph without touching its behaviour
 `setctx Output mainTexture=asset:<texture>`; an Orient block's mode is a SETTING (`setting Output "Orient: Along Velocity"
-mode=FaceCameraPlane`); `disable` the stretch (Scale.Y) blocks; `paramset "ColorGradient" value=gradient:0=r,g,b,a;0.1=...`
-(time=r,g,b,a keys, HDR allowed). First check the scene VisualEffects for per-instance overrides (SerializedObject
-`m_PropertySheet` entries with `m_Overridden`): an override hides the new graph default.
+mode=FaceCameraPlane`); `disable` the stretch (Scale.Y) blocks; `paramset "ColorGradient" value=gradient:0=r,g,b,a;0.1=...`.
+First check the scene VisualEffects for per-instance overrides (SerializedObject `m_PropertySheet` entries with
+`m_Overridden`): an override hides the new graph default.
 
 ## Inward homing after Turbulence ("fly in and land on the skin")
 Reverse a "spawn on the skin and fly off" effect. Init: `addblock Init SetAttribute attribute=targetPosition` (makes it
@@ -113,16 +104,10 @@ Put the same noise function in the material HLSL (as globals with default 0, so 
 VFX Custom HLSL (as params), and feed both the same values and the same time (`Time.time`) from C#. The particles then
 sit exactly on the dissolving edge.
 
-## Holding runtime values
-A VisualEffect drops values set with `SetFloat` / `SetVector4` / ... when the component is disabled and enabled again:
-they silently revert to the graph defaults. Set them through `VfxPropertyHold` (Runtime assembly of this package), which
-re-applies every held value each LateUpdate: `GetComponent<VfxPropertyHold>().SetFloat("Gather", 0.7f)`.
-
 ## Live look iteration
 One graph with every behaviour behind parameters (a master `0..1` mixed in with Multiply/Lerp operators, so 0 = the
 original look), the scene in Play, variants applied by eval on a tuner component, a seekable clock to replay the
-moment. No graph edit and no compile during Play. Judge in Play only: in Edit mode `aliveCount` reads 0 and a manual
-`Simulate()` + render shows nothing.
+moment.
 
 ## A flipbook card on one particle, with its own heat
 An effect's body played from an atlas packed by the `video-to-vfx` skill's `flipbook.py` (`--atlas-lead up`):
@@ -131,7 +116,7 @@ An effect's body played from an atlas packed by the `video-to-vfx` skill's `flip
 - Init: velocity `(0,0,1)`, so Orient: Along Velocity lays the card along the GameObject's forward; size 1 and scale
   (width, length, 1); pivot y from the packer's `.json`; colour; `texIndex` at random from 0 to the loop's frame count,
   so effects side by side are at different frames.
-- Update: Flipbook Player at the measured rate, then a Custom HLSL block that wraps the index, as the player never does:
+- Update: Flipbook Player at the measured rate, then a Custom HLSL block
   `attributes.texIndex = fmod(attributes.texIndex, Frames);`. The atlas's last cell repeats its first, so the blend
   from the last frame wraps cleanly.
 - Output: a quad, `uvMode=Flipbook flipbookBlendFrames=true`, flipbook size from the atlas's grid, Additive, Default
@@ -140,12 +125,13 @@ An effect's body played from an atlas packed by the `video-to-vfx` skill's `flip
   Channel texture whose alpha comes from its grey, `colorMapping=GradientMapped`, and a gradient from transparent black
   to white-hot HDR. Its own Set Color block scales it. The white-hot core then takes the subject's own shape.
 - Sparks and streaks: systems of their own, each particle torn off the body by a Custom HLSL block: born on the body
-  surface between two distances behind the front, within a spread of the body edges the camera sees (the card faces
-  the camera around its axis, so its edges lie across both the axis and the line to the camera, taken from the camera
-  position recipe below), flying out between two angles from straight back, randomness from the lifetime hash. Each is
-  stretched along its velocity as motion blur: `attributes.scaleY = max(1, length(velocity) * Shutter / size)`, the
-  output oriented Along Velocity. Born at the front instead, they read as debris the effect flies into; born all
-  around the body, the near and far ones show over it.
+  surface between two distances behind the front, within a spread of the body edges the camera sees (see
+  [the camera position](#the-camera-position-inside-a-local-space-system)), flying out between two angles from straight
+  back, randomness from the lifetime hash.
+- Each is stretched along its velocity as motion blur: `attributes.scaleY = max(1, length(velocity) * Shutter / size)`,
+  the output oriented Along Velocity.
+- Born at the front instead, they read as debris the effect flies into; born all around the body, the near and far
+  ones show over it.
 
 ## A streak that follows a moving object
 A Local-space Particle Strip system laid out each update, so frame timing cannot break it:

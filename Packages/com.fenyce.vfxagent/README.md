@@ -9,8 +9,7 @@ package, plus the `vfx-graph` skill and one worked example op-script.
 
 ## What it can do
 
-Grouped by task. The op list in the header of `Editor/VfxGraphOps.cs` is the source of truth; the skill explains
-each op.
+Grouped by task.
 
 - **Read / compile** — `Describe` (contexts, blocks, slots, links, parameters, errors), `CompileReportToFile`,
   `ForceReimportToFile`, `FixOwnerOrder`; the `describe` / `compile` ops inside a script.
