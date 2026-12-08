@@ -16,6 +16,10 @@ and the version follows [Semantic Versioning](https://semver.org/).
 - `<Kind>@<name>[n]` and `<Kind>[n]` selectors: the n-th context a name picks, or of a kind, titled or not.
 - `describe` gives each system's space. Self-test cases for each.
 
+### Fixed
+- The self-test's graphs, now in `Assets/VfxSelfTest`, are deleted once every check passes, instead of staying in the
+  project; a failing run leaves them to look at.
+
 ## [0.1.4] - 2026-12-05
 
 Gaps that made an agent work around the tool, fixed, and the skill rewritten as one guide.

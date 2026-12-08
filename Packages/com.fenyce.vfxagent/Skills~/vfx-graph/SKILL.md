@@ -388,8 +388,7 @@ For what no op covers, from code in this package:
 - **Give every fix a self-test case** in `VfxSelfTest.cs` that fails without it: check for the fixed result, not for a
   value the default already has (a mesh output's default mesh is the Cube), and avoid wants that also match a success
   text ("shader error" is inside "no shader errors").
-- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass (`103/103`, or the current
-  total), and `VfxCoverage.Run`.
+- **After a change, run `VfxSelfTest.Run(@"<report path>")`** and require every check to pass, and `VfxCoverage.Run`.
 - **Compute shader messages are filled lazily**: `ShaderUtil.GetComputeShaderMessages` is empty until the kernel is
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.
 - **This skill lives only here**, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it

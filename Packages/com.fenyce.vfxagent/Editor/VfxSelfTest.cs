@@ -1,6 +1,7 @@
 // Regression self-test for the VFX authoring tool. Runs the known-good op scripts, checks the
 // log / Describe strings they must produce, and writes a markdown report. Call from
 // `unity command eval`: return VfxSelfTest.Run(@"C:/.../report.md");
+// Its graphs go in one folder of the project, deleted once every check passes; a failing run leaves them to look at.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,7 +14,7 @@ using UnityEngine.VFX;
 
 public static class VfxSelfTest
 {
-    const string Dir = "Assets/VfxTests/SelfTest";
+    const string Dir = "Assets/VfxSelfTest";
     const string Root = Dir + "/";
     const string Src = "Packages/com.unity.visualeffectgraph/Editor/Templates/Simple_Loop.vfx";
 
@@ -95,11 +96,13 @@ public static class VfxSelfTest
         report.AppendLine("# VFX self-test report").AppendLine();
         report.AppendLine(summary).AppendLine();
         report.AppendLine($"cases: {casesPassed}/{cases.Length} passed").AppendLine();
+        if (passed < total) report.AppendLine($"The graphs it made are left in {Dir}.").AppendLine();
         report.Append(body);
 
         var folder = Path.GetDirectoryName(reportPath);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         File.WriteAllText(reportPath, report.ToString());
+        if (passed == total) AssetDatabase.DeleteAsset(Dir);
         return summary;
     }
 

@@ -75,7 +75,7 @@ Editor, and reads back a plain-text **description** of the result, including com
 
 - **Unity 6000.6** (tested on 6000.6.7f1). The package pins `"unity": "6000.6"`.
 - **VFX Graph 17.6.0**, which ships with Unity 6000.6 and is declared as a dependency. Tested with **URP 17.6.0**
-  (this demo) and **HDRP 17.6.0**; the self-test passes 39/39 on both (46/46 for 0.1.2 on HDRP 17.6.0; 69/69 for 0.1.3 on URP 17.6.0).
+  (this demo) and **HDRP 17.6.0**.
 - The **`unity` CLI** (package `com.unity.pipeline`, experimental; this demo uses `0.10.0-exp.1`) to drive the Editor from a shell. The package's C# does
   not depend on it; the CLI is only the transport.
 - An agent that can run shell commands, for example **Claude Code** or **OpenCode**.
@@ -107,7 +107,7 @@ automatically, with no manifest entry needed. Alternatively, keep it anywhere an
 unity command eval 'return UnityEditor.Compilation.CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName("Unity.Testing.VisualEffectGraph.Editor");' --format json
 ```
 
-The path must point into `Packages/com.fenyce.vfxagent/`. Then run the self-test (see below) and expect `69/69`.
+The path must point into `Packages/com.fenyce.vfxagent/`. Then run the self-test (see below) and expect every check to pass.
 
 > **Only one copy.** The package's assembly has a fixed name (see [How it works](#how-it-works)). If an older copy
 > of the tool exists under `Assets/` (for example `Assets/VfxAuthoring/`), delete it first, in Edit mode. Otherwise Unity reports
@@ -447,16 +447,16 @@ a script. (`tosubgraph` writes its new asset immediately; a rolled-back conversi
 ## Verification: coverage and self-test
 
 ```csharp
-return VfxSelfTest.Run(@"C:/work/selftest.md");   // -> "selftest: 69/69 checks passed"
+return VfxSelfTest.Run(@"C:/work/selftest.md");   // -> "selftest: <passed>/<total> checks passed"
 return VfxCoverage.Run(@"C:/work/coverage.md");   // -> creation, reachability and wiring counts per kind
 ```
 
-- **`VfxSelfTest`** builds fresh graphs under `Assets/VfxTests/SelfTest/` from the package template and checks 69
-  expected results across 21 scenarios: Blackboard (incl. colour / vector4 params, `paramlist`, `paramprune`), errors,
+- **`VfxSelfTest`** builds fresh graphs under `Assets/VfxSelfTest/` from the package template, deleted once every check passes, and checks
+  expected results across its scenarios: Blackboard (incl. colour / vector4 params, `paramlist`, `paramprune`), errors,
   subgraphs, unlink/remove (incl. `unlink?`), rollback, flow, clipboard (operators and contexts), `tosubgraph`, Custom
   HLSL (invalid blocks, GPU errors, relinking after a signature change), the deferred `...ToFile` jobs and the runtime
   `VfxPropertyHold`. It's the gate for any change to the tool: when the interpreter was
-  deliberately replaced with an older version, the score dropped to 19/35. 0.1.1 passed 39/39 on URP and HDRP; 0.1.3 passes 69/69 on URP.
+  deliberately replaced with an older version, the score dropped to 19/35.
 - **`VfxCoverage`** creates every context, operator and block of the node library, reports which are reachable by
   type name and by library name, and tries to wire every operator's output into a compatible input
   (17.6.0, URP: 235 of 243 operators wired, 2 have no output, 6 need a block configured for their shape).
