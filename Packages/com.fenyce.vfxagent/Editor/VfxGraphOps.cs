@@ -8,6 +8,8 @@
 //
 // Script: one op per line, '#' comments. Quote names with spaces. Context selectors: Spawn, Init, Update, Output,
 // Block selector "name#n" = n-th block with that name. <Kind>@<name> picks a context by its name or system title, e.g. "Spawn@spawn Circle U" (quote it when it has spaces),
+// and <Kind>@<name>[n] the n-th (0-based, in graph order) of those it names, e.g. "Output@Sparks[1]" for a system's second output,
+// and <Kind>[n] the n-th context of that kind, titled or not, e.g. "Init[2]",
 // or Output:<TypeName> (e.g. Output:VFXLitMeshOutput). Block selector = substring of the block's name, or #<id> for one addblock ... as=<id> made.
 //   copy <src.vfx> <dst.vfx>                 copy and make dst the target (its folder made if missing); an existing dst keeps its GUID (and every reference to it),
 //                                            and gets its original file back unless the script saves after the copy
@@ -32,6 +34,8 @@
 //   addctx <ContextType> <id> [setting=value ...]   new context, e.g. VFXLitPlanarPrimitiveOutput uvMode=Flipbook blendMode=Opaque; select it as #<id> in later lines
 //   linkflow <fromCtx> <toCtx>   flow link (Update -> new Output); unlinkflow <fromCtx> <toCtx>   remove that flow link
 //   removectx <ctx>   delete a context (unlinks its flow and data links, its blocks' too, first)
+//   tocomposed <ctx> asset:<path.shadergraph>   remake an old Shader Graph output (deprecated VFXTarget) as a composed one on that Shader Graph, keeping
+//                            its blocks, settings, flow, and each input value and link whose name and type the new one has
 //   opsetting <OperatorType[#n]> name=value ...   settings of an existing operator (value may be asset:<path>)
 //   addop <OperatorType> <id> [setting=value ...]   new operator (Random seed=PerParticle constant=true, Subtract, Divide, Saturate, OneMinus, Multiply, ...)
 //   removeop <OperatorType[#n]|#id>   delete an operator (unlinks its data links, then cleans UI groups)
@@ -43,6 +47,8 @@
 //   addsubgraph op <asset path> <id>   /   addsubgraph block <ctx> <asset path>   /   addsubgraph ctx <asset path> <id>   reference an existing subgraph asset
 //   addvariant <ctx|op|block> "<libraryName>" <id|ctx> [setting=value ...]   new node from a VFXLibrary descriptor, picked by the exact name the VFX Graph node search shows (quote names with spaces or '|'; disambiguates entries that share a type: Log/Log2/Log10, Normalize/Safe Normalize, 'Output Particle|...'); a trailing 'Name#k' (1-based) picks the k-th descriptor with that name in the kind's list order (And#2 = 2nd 'And'). ctx/op: 2nd=name, 3rd=id; block: 2nd=ctx, 3rd=name.
 //   link2 <src> <dst>        src: P:<param> | O:<id>[.slot]    dst: Op:<id>.<slot> | B:<ctx>/<block>/<slot> | C:<ctx>/<slot> | P:<output param>   (quote specs with spaces; <id> may also be an existing operator's type, Multiply or Multiply#1)
+//   repoint P:<param> <src>  move every link leaving an input parameter to <src> (O:<id>[.slot] | P:<param>), e.g. to an attribute's Get
+//   (hlsl ... at=<index> puts a new Custom HLSL block at that place in its context: at=0 first)
 //   unlink <dst>             remove every data link into an input (same dst syntax); unlink <src> <dst> removes just that one link
 //   unlink? ...              same, but nothing linked is only logged instead of stopping the script
 //                            (quote a spec with spaces WHOLE: "B:Init/Dust Spawn/_Center", not B:Init/"Dust Spawn"/_Center)
@@ -203,6 +209,12 @@ public static class VfxGraphOps
                     {
                         var c = Ctx(g, t[1]); c.UnlinkAll(); UnlinkData(c); VFXModel.RemoveModel(c); g.UIInfos.Sanitize(g); dirty = true;
                         log.AppendLine($"{lineNo}: removed context {t[1]}"); break;
+                    }
+                    case "tocomposed":   // tocomposed <ctx> asset:<path.shadergraph>   an old Shader Graph output (on the deprecated VFXTarget) remade as a composed one on that Shader Graph
+                    {
+                        var old = Ctx(g, t[1]) as VFXShaderGraphParticleOutput ?? throw new Exception(t[1] + " is not an old Shader Graph output");
+                        var made = ToComposed(old, t[2]); dirty = true;
+                        log.AppendLine($"{lineNo}: tocomposed {t[1]} -> {made.GetType().Name} on {t[2]}, {made.children.Count()} block(s), inputs: {SlotNames(made.inputSlots)}"); break;
                     }
                     case "opsetting":   // opsetting <OperatorType[#n]> name=value ...   settings of an existing operator (asset:<path> allowed, e.g. a point cache)
                     {
@@ -408,6 +420,18 @@ public static class VfxGraphOps
                         var src = OutSlot(g, ops, t[1]); var dst = InSlot(g, ops, t[2]);
                         if (!dst.CanLink(src)) throw new Exception($"cannot link {t[1]} ({src.property.type.Name}) -> {t[2]} ({dst.property.type.Name})");
                         dst.Link(src); dirty = true; log.AppendLine($"{lineNo}: linked {t[1]} -> {t[2]}"); break;
+                    }
+                    case "repoint":   // repoint P:<param> <src>   every link leaving an input parameter leaves <src> (O:<id>[.slot] | P:<param>) instead
+                    {
+                        var from = OutSlot(g, ops, t[1]); var to = OutSlot(g, ops, t[2]);
+                        var targets = from.LinkedSlots.ToList();
+                        foreach (var dst in targets)
+                        {
+                            dst.UnlinkAll(true);
+                            if (!dst.CanLink(to)) throw new Exception($"cannot link {t[2]} ({to.property.type.Name}) -> an input of {dst.owner} ({dst.property.type.Name})");
+                            dst.Link(to);
+                        }
+                        dirty = true; log.AppendLine($"{lineNo}: repointed {targets.Count} link(s) from {t[1]} to {t[2]}"); break;
                     }
                     case "unlink":   // unlink <dst>   every data link into that input; unlink <src> <dst>   only that one link
                     case "unlink?":  // same, lenient: nothing to unlink is logged, not an error
@@ -884,8 +908,19 @@ public static class VfxGraphOps
         if (sel.StartsWith("#")) return s_NewCtx.TryGetValue(sel.Substring(1), out var nc) ? nc : throw new Exception("no context id '" + sel + "' (addctx/addsubgraph ctx/clippaste in this script)");
         // "<Kind>@<name>": the context whose name or system title is <name> (e.g. Spawn@spawn Circle U, Init@Asteroid)
         string byName = null;
+        int nth = -1;   // "<Kind>@<name>[n]": the n-th (0-based) of the contexts it names, in graph order
         int at = sel.IndexOf('@');
-        if (at >= 0) { byName = sel.Substring(at + 1); sel = sel.Substring(0, at); }
+        if (at >= 0)
+        {
+            byName = sel.Substring(at + 1); sel = sel.Substring(0, at);
+            var index = System.Text.RegularExpressions.Regex.Match(byName, @"^(.*)\[(\d+)\]$");
+            if (index.Success) { byName = index.Groups[1].Value; nth = int.Parse(index.Groups[2].Value); }
+        }
+        if (byName == null)   // "<Kind>[n]": the n-th (0-based, in graph order) context of that kind, titled or not
+        {
+            var bare = System.Text.RegularExpressions.Regex.Match(sel, @"^(\w+(?::\w+)?)\[(\d+)\]$");
+            if (bare.Success) { sel = bare.Groups[1].Value; nth = int.Parse(bare.Groups[2].Value); }
+        }
         var parts = sel.Split(':');
         var type = parts[0] switch
         {
@@ -899,7 +934,14 @@ public static class VfxGraphOps
             var named = list.Where(c => c.label == byName || (c.GetData() is VFXDataParticle dp && dp.title == byName)).ToList();
             if (named.Count == 0) throw new Exception($"no {parts[0]} context named '{byName}'; names: [{string.Join(" | ", list.Select(c => c.label + (c.GetData() is VFXDataParticle d2 && !string.IsNullOrEmpty(d2.title) ? " / title " + d2.title : "")))}]"
                 + (parts[0] != "Init" && parts[0] != "Spawn" ? " (a system title belongs to its particle data: removing or relinking the Init first drops it from the Update/Output, so remove those before the Init)" : ""));
+            if (nth >= 0)
+                return nth < named.Count ? named[nth] : throw new Exception($"no {parts[0]} context named '{byName}' number {nth}: it names {named.Count}");
             list = named;
+        }
+        if (byName == null && nth >= 0)
+        {
+            var all = list.ToList();
+            return nth < all.Count ? all[nth] : throw new Exception($"no {parts[0]} context number {nth}: the graph has {all.Count}");
         }
         // prefer contexts that are part of a connected system (have flow in)
         return list.OrderByDescending(c => c.inputFlowSlot.Any(s => s.link.Count > 0)).FirstOrDefault()
@@ -1101,6 +1143,37 @@ public static class VfxGraphOps
         output.GetType().GetMethods(any).First(mm => mm.Name == "ResyncSlots" && mm.GetParameters().Length == 1).Invoke(output, new object[] { true });
     }
 
+    // Unity's own migration of an old Shader Graph output (SanitizeHelper.MigrateSGOutputToComposed), on a Shader Graph
+    // given here, and taking each input only from an old input of the same name and type: Unity's takes every input
+    // by name and fails on one the old output lacks, as a newer Shader Graph's extra properties are.
+    static VFXContext ToComposed(VFXShaderGraphParticleOutput old, string shaderGraph)
+    {
+        bool strips = old.HasStrips();
+        var composed = (VFXAbstractComposedParticleOutput)ScriptableObject.CreateInstance(strips ? typeof(VFXComposedParticleStripOutput) : typeof(VFXComposedParticleOutput));
+        Type topology = strips ? typeof(ParticleTopologyQuadStrip) : old.taskType == UnityEditor.VFX.VFXTaskType.ParticleMeshOutput ? typeof(ParticleTopologyMesh) : typeof(ParticleTopologyPlanarPrimitive);
+        composed.SetSettingValue("m_Topology", Activator.CreateInstance(topology));
+        composed.label = old.label;
+        SetShaderGraph(composed, shaderGraph);
+        foreach (var block in new List<VFXBlock>(old.children)) composed.AddChild(block, -1, false);
+        var settings = new List<KeyValuePair<string, object>>();
+        foreach (var setting in composed.GetSettings(true, VFXSettingAttribute.VisibleFlags.Default))
+        {
+            var from = old.GetSetting(setting.name);
+            if (from.valid && setting.name != "shaderGraph" && VFXConverter.TryConvertTo(from.value, setting.field.FieldType, out var value))
+                settings.Add(new KeyValuePair<string, object>(setting.field.Name, value));
+        }
+        composed.SetSettingValues(settings);
+        foreach (var slot in composed.inputSlots)
+        {
+            var from = old.inputSlots.FirstOrDefault(o => o.name == slot.name && o.property.type == slot.property.type);
+            if (from != null) VFXSlot.CopyLinksAndValue(slot, from, false);
+        }
+        foreach (var link in old.inputFlowSlot[0].link) composed.LinkFrom(link.context, link.slotIndex);
+        old.UnlinkAll();
+        VFXModel.ReplaceModel(composed, old);
+        return composed;
+    }
+
     // builtin:<Name> - one of Unity's built-in meshes (Quad, Cube, Sphere, Capsule, Cylinder, Plane), which have no asset path.
     static UnityEngine.Object BuiltIn(string name, Type type)
     {
@@ -1215,7 +1288,8 @@ public static class VfxGraphOps
         {
             block = ScriptableObject.CreateInstance<UnityEditor.VFX.Block.CustomHLSL>();
             block.SetSettingValue("m_BlockName", t[2]);
-            c.AddChild(block);
+            var at = t.FirstOrDefault(x => x.StartsWith("at="));
+            c.AddChild(block, at != null ? int.Parse(at.Substring(3)) : -1);
         }
         block.SetSettingValue("m_ShaderFile", include);
         VfxGraphTool.SelectHlslFunction(block, fn);

@@ -190,6 +190,19 @@ public static class VfxSelfTest
             C("builtin_mesh", S($"open {fix}", "addctx VFXMeshOutput mo", "linkflow Update #mo", "setctx #mo mesh=builtin:Sphere", "save"),
                 Log("ERROR", not: true),
                 Desc(fix, "Mesh'pSphere1'")),   // the built-in Sphere's mesh name; the output's default mesh is the Cube
+            C("nth_context_by_title", S($"open {fix}", "label \"Output@Glow[1]\" \"Second out\"", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "\"Second out\""),
+                Desc(fix, "\"Glow out\"")),   // [1] named the system's second output, not its first
+            C("repoint_param", S($"copy {Src} {fix2}", "param float \"Old\" 3", "param float \"New\" 4",
+                    "link \"Old\" Spawn \"Constant Spawn Rate\" Rate", "repoint P:Old P:New", "save"),
+                Log("repointed 1 link(s)"),
+                Desc(fix2, "<- P:New")),
+            C("nth_context_of_kind", S($"copy {Src} {fix2}", "title \"Init[0]\" \"Numbered\"", "save"),
+                Log("ERROR", not: true),
+                Desc(fix2, "title='Numbered'")),
+            C("describe_space", S($"open {fix}"),
+                Desc(fix, "title='Glow' space=")),
             C("unsaved_edits_discarded", S($"open {fix}", "param float \"Probe\" 1"),
                 Log("unsaved edits discarded"),
                 Desc(fix, "'Probe'", not: true)),
@@ -220,6 +233,16 @@ public static class VfxSelfTest
                 },
                 Checks = new[] { new Check { From = "log", Want = "put back the original", Count = 2 },
                                  Desc(Root + "Original.vfx", "'Keep'"), Desc(Root + "Original.vfx", "'Other'", not: true) } },
+            new Case { Name = "hlsl_at_index", Code = () =>
+                {   // at=0 puts a new Custom HLSL block before the context's own blocks
+                    string atGraph = Root + "HlslAt.vfx", atFile = Root + "SelfTestAt.hlsl";
+                    System.IO.File.WriteAllText(atFile, "void SelfTestAt(inout VFXAttributes attributes, in float Gain)\n{\n    attributes.size *= Gain;\n}\n");
+                    AssetDatabase.ImportAsset(atFile);
+                    var log = VfxGraphOps.Apply(S($"copy {Src} {atGraph}", $"hlsl Output \"At First\" file={atFile} function=SelfTestAt at=0", "save"));
+                    var output = VfxGraphTool.LoadGraph(atGraph).children.OfType<VFXContext>().First(c => c.contextType == VFXContextType.Output);
+                    return log + "\nfirst block: " + output.children.First().name + " of " + output.children.Count();
+                },
+                Checks = new[] { Log("ERROR", not: true), Log("first block: At First of ") } },
             new Case { Name = "copy_keeps_guid", Code = () =>
                 {
                     var log = VfxGraphOps.Apply(S($"copy {Src} {keepA}", "addctx VFXBasicSpawner extra", "save", $"copy {Src} {keepB}", "save"));
@@ -239,6 +262,11 @@ public static class VfxSelfTest
                     $"setting #sgo shaderGraph=asset:{vfxShader}", "save"),
                 Log("ERROR", not: true),
                 Desc(fix, "shaderGraph=ShaderGraphVfxAsset")));
+        if (vfxShader != null)
+            fixes.Add(C("old_sg_output_to_composed", S($"open {fix}", "addctx VFXMeshOutput oldsg", "linkflow Update #oldsg", "label #oldsg \"Old SG\"",
+                    $"setting #oldsg shaderGraph=asset:{vfxShader}", $"tocomposed \"Output@Old SG\" asset:{vfxShader}", "save"),
+                Log("ERROR", not: true),
+                Desc(fix, "VFXComposedParticleOutput \"Old SG\"")));   // remade in place, label kept
 
         return new[]
         {

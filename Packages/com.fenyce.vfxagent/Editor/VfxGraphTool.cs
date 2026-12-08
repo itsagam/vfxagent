@@ -75,7 +75,7 @@ public static class VfxGraphTool
         foreach (var c in contexts)
         {
             var data = c.GetData();
-            string dataDesc = data == null ? "-" : $"{data.GetType().Name}#{data.GetHashCode() % 10000}" + (data is VFXDataParticle dp ? $" title='{dp.title}'" : "");
+            string dataDesc = data == null ? "-" : $"{data.GetType().Name}#{data.GetHashCode() % 10000}" + (data is VFXDataParticle dp ? $" title='{dp.title}' space={dp.space}" : "");
             sb.AppendLine($"[{Id(c)}] {c.GetType().Name} \"{c.label}\" type={c.contextType} data={dataDesc}{SubgraphDescription(c)}");
             sb.AppendLine("    flow in : " + FlowList(c.inputFlowSlot, Id) + "   flow out: " + FlowList(c.outputFlowSlot, Id));
             AppendSettings(sb, c, "    ");
