@@ -52,8 +52,9 @@ unless `--timeout <seconds>` raises it; with `--result-only` its result is a JSO
 
 One op per line, `#` comments, names with spaces quoted.
 
-**Selecting.** Contexts: `Spawn` / `Init` / `Update` / `Output`, or `Output:<TypeName>` (e.g. `Output:VFXURPLitMeshOutput`);
-`<Kind>@<name>` picks one by its label or its system's title (e.g. `Spawn@spawn Circle U`, `"Output@Glow out"`); `#<id>`
+**Selecting.** Contexts: `Spawn` / `Init` / `Update` / `Output` / `Event`, or `Output:<TypeName>` (e.g. `Output:VFXURPLitMeshOutput`);
+`<Kind>@<name>` picks one by its label, its system's title or an event's name (e.g. `Spawn@spawn Circle U`, `"Output@Glow out"`,
+`Event@OnPlay`: `linkflow Event@OnPlay #spawner` starts a new spawner from that event); `#<id>`
 picks a context made earlier in the same script by `addctx`, `addvariant ctx`, `addsubgraph ctx` or `clippaste`;
 `<Kind>@<name>[n]` picks the n-th (0-based) context it names, such as a system's second output, and `<Kind>[n]` the
 n-th context of that kind, titled or not. Contexts
@@ -121,7 +122,8 @@ n-th block with that name (0-based).
 - `setting <ctx> ["<block>"] <name>=<value> ...` - model SETTINGS (not slots); enums by name, e.g. `blendMode=Additive`.
   On outputs it also sets a Shader Graph output's shader, the draw order and particle sorting ([Outputs](#outputs)).
   It also reaches a composed output's trait settings, such as a strip's `tilingMode`.
-- `opsetting <OperatorType[#n]> name=value ...` - SETTINGS of an existing operator; a value may be `asset:<path>`.
+- `opsetting <OperatorType[#n]> name=value ...` - SETTINGS of an existing operator; a value may be `asset:<path>`, and a
+  type setting takes a type's name (`m_Type=ShotState` on a Sample Graphics Buffer, for a `[VFXType]` struct).
   e.g. `opsetting Random[0] constant=false`
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
@@ -293,6 +295,9 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Only attributes the system stores**: reading or writing one it does not store (a seed via VFXRAND, particleId, a size
   or colour that is a graph constant) fails in the GPU compile with "invalid subscript '<attr>'". Store it first
   ([Particles and attributes](#particles-and-attributes)).
+- **Only the attributes the block's own function touches**: VFX Graph reads them from that function's body alone, so a
+  helper function that writes `attributes.position` leaves it out of the context's attributes, and the GPU compile fails
+  with "invalid subscript". Have a helper return values (`out` parameters) for the block function to write.
 - **One function per .hlsl file**, unless every system using it stores every attribute its functions touch: each block
   includes the WHOLE file in its own context, so a second function that touches an attribute that context does not
   store breaks the other block's GPU compile ("invalid subscript").
@@ -339,6 +344,12 @@ Capsule, Cylinder, Plane), which have no asset path.
   Feed it through an operator: linked straight from Get Spawn Index, it is never loaded, and the GPU compile fails with
   "undeclared identifier 'stripIndex'". A particle killed in Initialize still takes its place in its strip; one whose
   strip index is past `stripCapacity` is skipped before it takes one.
+- **A strip whose particles are spawned every frame but live only on some** (killed in Initialize) draws a stray piece
+  from its last particle back to its first: the killed ones still take places. Give those a strip index past
+  `stripCapacity` instead, from operators (a `Sample Graphics Buffer` of the feed, `And#2`, `Compare`, `Branch`), with
+  no Custom HLSL in that Initialize reading the same buffer.
+- **A strip's width is its particles' `size` as Update leaves it:** an output block that changes `size` does not widen
+  it. Two strips of one path at two widths are two systems.
 - **A strip draws nothing when two or more of its particles are born at one point in one frame**, as a Constant Spawn
   Rate above the frame rate does to a strip that follows its GameObject (a rate of 0.95 / `Delta Time (VFX)` did not
   cure it). Lay the strip out instead (RECIPES.md: a streak that follows a moving object).

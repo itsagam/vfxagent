@@ -51,15 +51,18 @@ public static class VfxGraphOps
                         {   // over an existing asset: replace its contents, so its GUID and every reference to it stay. It counts once
                             // the script saves after it; until then the original file is kept, to be put back.
                             if (!replaced.ContainsKey(t[2])) replaced[t[2]] = System.IO.File.ReadAllBytes(FileUtil.GetPhysicalPath(t[2]));
-                            System.IO.File.Copy(FileUtil.GetPhysicalPath(t[1]), FileUtil.GetPhysicalPath(t[2]), true);
-                            Reload(t[2]);
+                            Replace(t[2], System.IO.File.ReadAllBytes(FileUtil.GetPhysicalPath(t[1])));
                         }
                         else if (!AssetDatabase.CopyAsset(t[1], t[2])) throw new Exception("copy failed");
                         path = t[2]; g = VfxGraphTool.LoadGraph(path);
+                        // a graph copied to a new path or re-imported comes with its custom attributes declared but not
+                        // registered in its attribute manager, and Custom HLSL using one is refused as "not found"
+                        g.SyncCustomAttributes();
                         snapshot = g.Backup(); snapshotAt = $"before line {lineNo + 1}";
                         log.AppendLine($"{lineNo}: copied -> {path}"); break;
                     case "open":
                         path = t[1]; g = VfxGraphTool.LoadGraph(path);
+                        g.SyncCustomAttributes();   // as after copy
                         snapshot = g.Backup(); snapshotAt = $"before line {lineNo + 1}";
                         log.AppendLine($"{lineNo}: opened {path}"); break;
                     case "newsubgraph":   // newsubgraph <operator|block> <path>   create, save, and target an empty subgraph asset
@@ -674,13 +677,24 @@ public static class VfxGraphOps
         return graph;
     }
 
+    // Gives a graph a new file and keeps its GUID: the asset goes, with every object of it in memory, and comes back from
+    // the new file under its old .meta. A reimport over the old asset reused those objects, and once a rolled-back script
+    // had disturbed them it loaded only part of the new file.
+    static void Replace(string assetPath, byte[] file)
+    {
+        string meta = System.IO.File.ReadAllText(FileUtil.GetPhysicalPath(assetPath) + ".meta");
+        if (!AssetDatabase.DeleteAsset(assetPath)) throw new Exception("could not replace " + assetPath);
+        System.IO.File.WriteAllBytes(FileUtil.GetPhysicalPath(assetPath), file);
+        System.IO.File.WriteAllText(FileUtil.GetPhysicalPath(assetPath) + ".meta", meta);
+        Reload(assetPath);
+    }
+
     // A graph copied over and not saved since gets its original file back.
     static void PutBack(Dictionary<string, byte[]> replaced, StringBuilder log)
     {
         foreach (var kv in replaced)
         {
-            System.IO.File.WriteAllBytes(FileUtil.GetPhysicalPath(kv.Key), kv.Value);
-            Reload(kv.Key);
+            Replace(kv.Key, kv.Value);
             log.AppendLine($"put back the original {kv.Key}: the script did not save after copying over it");
         }
         replaced.Clear();
@@ -864,13 +878,15 @@ public static class VfxGraphOps
         var type = parts[0] switch
         {
             "Spawn" => VFXContextType.Spawner, "Init" => VFXContextType.Init, "Update" => VFXContextType.Update,
-            "Output" => VFXContextType.Output, _ => throw new Exception("context must be Spawn/Init/Update/Output[:Type]")
+            "Output" => VFXContextType.Output, "Event" => VFXContextType.Event,
+            _ => throw new Exception("context must be Spawn/Init/Update/Output/Event[:Type]")
         };
         var list = g.children.OfType<VFXContext>().Where(c => c.contextType == type);
         if (parts.Length > 1) list = list.Where(c => c.GetType().Name == parts[1]);
         if (byName != null)
         {
-            var named = list.Where(c => c.label == byName || (c.GetData() is VFXDataParticle dp && dp.title == byName)).ToList();
+            var named = list.Where(c => c.label == byName || (c.GetData() is VFXDataParticle dp && dp.title == byName)
+                || (c is VFXBasicEvent ev && ev.eventName == byName)).ToList();
             if (named.Count == 0) throw new Exception($"no {parts[0]} context named '{byName}'; names: [{string.Join(" | ", list.Select(c => c.label + (c.GetData() is VFXDataParticle d2 && !string.IsNullOrEmpty(d2.title) ? " / title " + d2.title : "")))}]"
                 + (parts[0] != "Init" && parts[0] != "Spawn" ? " (a system title belongs to its particle data: removing or relinking the Init first drops it from the Update/Output, so remove those before the Init)" : ""));
             if (nth >= 0)
@@ -1062,6 +1078,8 @@ public static class VfxGraphOps
         else if (v.StartsWith("builtin:")) val = BuiltIn(v.Substring(8), f.FieldType);
         else if (f.FieldType.IsEnum) val = Enum.Parse(f.FieldType, v);
         else if (f.FieldType == typeof(Vector2)) { var xy = v.Trim('(', ')').Split(','); val = new Vector2(float.Parse(xy[0], CultureInfo.InvariantCulture), float.Parse(xy[1], CultureInfo.InvariantCulture)); }
+        else if (f.FieldType == typeof(SerializableType))   // a type by its name, as Sample Graphics Buffer's m_Type: a [VFXType] struct
+            val = new SerializableType(FindType(v, typeof(object)) ?? throw new Exception("no type named " + v));
         else val = Convert.ChangeType(v, f.FieldType, CultureInfo.InvariantCulture);
         target.SetSettingValue(n, val);
     }

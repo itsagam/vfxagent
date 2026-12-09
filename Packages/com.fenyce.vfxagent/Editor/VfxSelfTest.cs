@@ -227,6 +227,43 @@ public static class VfxSelfTest
                     return VfxGraphOps.Apply(script) + VfxGraphOps.Apply(script);
                 },
                 Checks = new[] { Log("ERROR", not: true), new Check { From = "log", Want = "attr add 'Foo'", Count = 2 } } },
+            C("sample_buffer_struct_type", S($"copy {Src} {Root}Sample.vfx", "addvariant op \"Sample Graphics Buffer\" smp m_Type=Vector3", "save"),
+                Log("ERROR", not: true),
+                Desc(Root + "Sample.vfx", "Sample Graphics Buffer")),
+            new Case { Name = "copy_over_after_a_failed_copy_over", Code = () =>
+                {   // a script that copied a graph over one made from it, edited it and failed left the next copy over it loading
+                    // only part of the graph: the reimport reused in-memory objects the rollback had disturbed
+                    string g = Root + "Again.vfx";
+                    var log = VfxGraphOps.Apply(S($"copy {Src} {g}", "removectx Output", "removectx Update", "removectx Init", "removectx Spawn",
+                        "addctx VFXBasicSpawner sp", "param float \"Kept\" 1", "save"));
+                    log += VfxGraphOps.Apply(S($"copy {Src} {g}", "removectx Output", "removectx Update", "param float \"Lost\" 2",
+                        "addctx VFXBasicSpawner sp2", "set Init \"No Such Block\" A=1"));
+                    int Contexts(string p) => VfxGraphTool.LoadGraph(p).children.OfType<VFXContext>().Count();
+                    log += VfxGraphOps.Apply(S($"copy {Src} {g}", "save"));
+                    return log + $"\ncontexts after the last copy: {Contexts(g)} of {Contexts(Src)}";
+                },
+                Checks = new[] { Log("put back the original"), Log("contexts after the last copy: 4 of 4") } },
+            new Case { Name = "event_context_by_name", Code = () =>
+                {   // an event context is selected by its event's name, so a new spawner can start from it
+                    string g = Root + "EventLink.vfx";
+                    var log = VfxGraphOps.Apply(S($"copy {Src} {g}", "addctx VFXBasicEvent ev eventName=OnShot", "addctx VFXBasicSpawner sp",
+                        "linkflow Event@OnShot #sp", "save"));
+                    var graph = VfxGraphTool.LoadGraph(g);
+                    var ev = graph.children.OfType<VFXBasicEvent>().First(e => e.eventName == "OnShot");
+                    return log + "\nevent starts " + ev.outputFlowSlot[0].link.Count + " context(s)";
+                },
+                Checks = new[] { Log("ERROR", not: true), Log("event starts 1 context(s)") } },
+            new Case { Name = "copied_graph_registers_its_custom_attributes", Code = () =>
+                {   // a graph copied to a new path, or re-imported, came with its custom attributes declared but not registered in
+                    // its attribute manager, so a Custom HLSL block using one was refused as "not found"
+                    string g = Root + "AttrSource.vfx", copied = Root + "AttrCopied.vfx", file = Root + "SelfTestAttr.hlsl";
+                    System.IO.File.WriteAllText(file, "void SelfTestAttr(inout VFXAttributes attributes)\n{\n    attributes.size *= attributes.Foo;\n}\n");
+                    AssetDatabase.ImportAsset(file);
+                    var log = VfxGraphOps.Apply(S($"copy {Src} {g}", "attr add \"Foo\" float \"test\"", "addblock Init SetAttribute attribute=Foo", "save"));
+                    AssetDatabase.ImportAsset(g, ImportAssetOptions.ForceUpdate);
+                    return log + VfxGraphOps.Apply(S($"copy {g} {copied}", $"hlsl Output \"Uses Foo\" file={file} function=SelfTestAttr", "save"));
+                },
+                Checks = new[] { Log("ERROR", not: true), Log("hlsl 'Uses Foo'") } },
             new Case { Name = "copy_over_puts_original_back", Code = () =>
                 {   // a copy over a graph counts only once the script saves after it
                     string orig = Root + "Original.vfx";
