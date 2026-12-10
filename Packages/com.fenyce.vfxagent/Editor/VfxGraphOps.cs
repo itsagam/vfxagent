@@ -419,6 +419,13 @@ public static class VfxGraphOps
                         s.space = (UnityEngine.VFX.VFXSpace)Enum.Parse(typeof(UnityEngine.VFX.VFXSpace), t[4]);
                         dirty = true; log.AppendLine($"{lineNo}: space {t[1]} '{t[2]}'.{t[3]} = {s.space}"); break;
                     }
+                    case "slotspace":   // slotspace <ctx> <None|Local|World>   space of every spaceable input of the context's blocks
+                    {
+                        var c = Ctx(g, t[1]); var sp = (UnityEngine.VFX.VFXSpace)Enum.Parse(typeof(UnityEngine.VFX.VFXSpace), t[2]); int n = 0;
+                        foreach (var b in c.children)
+                            foreach (var s in b.inputSlots.Where(x => x.spaceable)) { s.space = sp; n++; }
+                        dirty = true; log.AppendLine($"{lineNo}: slotspace {t[1]} = {sp} on {n} input(s)"); break;
+                    }
                     case "addblock":   // addblock <ctx> <BlockType> [setting=value ...] [as=<id>]   appended at the end of the context
                     {
                         var c = Ctx(g, t[1]);
