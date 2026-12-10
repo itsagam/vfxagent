@@ -313,6 +313,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   `scale`.
 - **A Shader Graph output's Custom HLSL cannot read a StructuredBuffer of a [VFXType] struct:** its shader fails with
   "unrecognized identifier", which gpucheck does not report. Give the output what it needs in attributes set in Update.
+- **An output's Custom HLSL can read the camera that draws it:** its position from `VFXGetViewWorldPosition()`, and
+  whether it is a perspective one from `IsPerspectiveProjection()`.
 
 ### Outputs
 - **A quad output with no Orient block lies in its system's XY plane,** edge-on to a camera that looks along Y: add
@@ -333,6 +335,9 @@ Capsule, Cylinder, Plane), which have no asset path.
   a streak or flame off its way, so a spray of them reads as a starburst. Give such elements angle 0.
 - **An output's depth test** is `setting <out> zTestMode=<Default|Less|Greater|LEqual|GEqual|Equal|NotEqual|Always>`;
   `Always` draws a brief flash that sits on a surface whole, where lifting it clear would leave it floating.
+- **Soft particles** (`useSoftParticle=true`) fade each element out as it nears a surface, over the output's
+  `softParticleFadeDistance`, which an operator can give per particle: a share of its `size` fades big and small
+  elements over their own scale. A camera with no depth texture draws them unfaded.
 - **Draw order between the outputs of one effect** is the asset's Output Render Order: each output's
   `vfxSystemSortPriority`, lowest first, 0 for all by default (`setting <out> vfxSystemSortPriority=<n>`). In URP a
   Shader Graph output's own `sortingPriority` is hidden and taken from its material's queue offset.
