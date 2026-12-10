@@ -251,6 +251,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   its start without drifting.
 - A rate that follows a curve along a loop: `SampleCurve` at `SpawnTotalTime / LoopDuration` (in an endless loop,
   `Fractional` of `SpawnTotalTime` / the loop's length), into `Constant Spawn Rate`'s `Rate`.
+- **An element can start later than the burst that made it:** give it a negative `age` in Initialize; an output that
+  fades it in by age keeps it unseen until its age passes 0 (a row of rings firing one after another from one burst).
 - **Re-init from C# when a data size changes** (a burst count that depends on runtime data).
 - **A burst's count can be random**: `addblock <spawn> VFXSpawnerBurst spawnMode=Random`, then `Count=(least,most)`. The
   spawn count keeps its fraction from one burst to the next, so it averages (least + most) / 2.
@@ -301,6 +303,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Only the attributes the block's own function touches**: VFX Graph reads them from that function's body alone, so a
   helper function that writes `attributes.position` leaves it out of the context's attributes, and the GPU compile fails
   with "invalid subscript". Have a helper return values (`out` parameters) for the block function to write.
+- **Name no local variable after an HLSL keyword or intrinsic** (`out`, `length`, `round`): the GPU compile fails.
 - **One function per .hlsl file**, unless every system using it stores every attribute its functions touch: each block
   includes the WHOLE file in its own context, so a second function that touches an attribute that context does not
   store breaks the other block's GPU compile ("invalid subscript").
@@ -326,6 +329,10 @@ Capsule, Cylinder, Plane), which have no asset path.
   input builds only that variant.
 - **A Color input takes linear values** and passes them to the shader as they are; a material colour is stored gamma
   (`Color.linear` converts it).
+- **An output oriented along velocity still turns each quad by its `angleZ`:** a random angle given in Initialize spins
+  a streak or flame off its way, so a spray of them reads as a starburst. Give such elements angle 0.
+- **An output's depth test** is `setting <out> zTestMode=<Default|Less|Greater|LEqual|GEqual|Equal|NotEqual|Always>`;
+  `Always` draws a brief flash that sits on a surface whole, where lifting it clear would leave it floating.
 - **Draw order between the outputs of one effect** is the asset's Output Render Order: each output's
   `vfxSystemSortPriority`, lowest first, 0 for all by default (`setting <out> vfxSystemSortPriority=<n>`). In URP a
   Shader Graph output's own `sortingPriority` is hidden and taken from its material's queue offset.
