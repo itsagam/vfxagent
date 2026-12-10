@@ -254,6 +254,8 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Re-init from C# when a data size changes** (a burst count that depends on runtime data).
 - **A burst's count can be random**: `addblock <spawn> VFXSpawnerBurst spawnMode=Random`, then `Count=(least,most)`. The
   spawn count keeps its fraction from one burst to the next, so it averages (least + most) / 2.
+- **Total Time counts a prewarm:** a graph prewarmed P seconds reads P on its first frame, so time anything from the
+  effect's start as Total Time − P.
 
 ### Systems started by other systems
 - **One system's particles start another's through a GPU event**: a `TriggerEvent` block in the starting system
@@ -271,7 +273,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   only their own strip's.
 - **The started particle reads the one that started it**: `Source=Source` on a Set Attribute
   (`addblock <init> SetAttribute attribute=position Source=Source`), or `addop VFXAttributeParameter <id>
-  attribute=<name> location=Source`. A custom attribute travels the same way, set in the starting system first.
+  attribute=<name> location=Source`. A custom attribute travels the same way, set in the starting system first. An
+  output can't: one that reads a Source attribute fails its GPU compile with "undeclared identifier 'sourceAttributes'".
 - **A system with no output still simulates**: one there only to start others needs none.
 
 ### Particles and attributes
