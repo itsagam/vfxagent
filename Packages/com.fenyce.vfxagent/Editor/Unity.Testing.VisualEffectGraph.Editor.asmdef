@@ -15,6 +15,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.visualeffectgraph",
+            "expression": "17.7.0",
+            "define": "VFX_GRAPH_17_7_OR_NEWER"
+        }
+    ],
     "noEngineReferences": false
 }

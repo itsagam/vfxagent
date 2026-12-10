@@ -328,7 +328,7 @@ public static class VfxCoverage
     // whose Type.Name equals name and is assignable to baseType.
     static Type FindType(string name, Type baseType)
     {
-        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        foreach (var asm in VfxGraphTool.LoadedAssemblies())
         {
             Type[] types; try { types = asm.GetTypes(); } catch { continue; }
             foreach (var x in types) if (x.Name == name && baseType.IsAssignableFrom(x) && !x.IsAbstract) return x;

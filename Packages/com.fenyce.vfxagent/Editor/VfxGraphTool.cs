@@ -13,13 +13,23 @@ using UnityEngine;
 
 public static class VfxGraphTool
 {
+    // the assemblies Unity has loaded (6.7+ API; AppDomain.GetAssemblies can return unloaded ones there)
+    internal static IEnumerable<Assembly> LoadedAssemblies()
+    {
+#if UNITY_6000_7_OR_NEWER
+        return UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+#else
+        return AppDomain.CurrentDomain.GetAssemblies();
+#endif
+    }
+
     // ---------- access ----------
 
     /// The editable graph of a .vfx asset (the same instance the VFX Graph window edits).
     internal static VFXGraph LoadGraph(string assetPath)
     {
         // VisualEffectResource is engine-internal (UnityEditor.VFXModule) and not visible to this assembly: find it by name.
-        var resType = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("UnityEditor.VFX.VisualEffectResource")).FirstOrDefault(t => t != null);
+        var resType = LoadedAssemblies().Select(a => a.GetType("UnityEditor.VFX.VisualEffectResource")).FirstOrDefault(t => t != null);
         var getRes = resType.GetMethod("GetResourceAtPath", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null);
         var resource = getRes.Invoke(null, new object[] { assetPath });
         if (resource == null) throw new ArgumentException("No VFX resource at " + assetPath);
@@ -237,7 +247,9 @@ public static class VfxGraphTool
         Application.logMessageReceived += cb;
         try
         {
+#if !VFX_GRAPH_17_7_OR_NEWER // 17.7 dropped the open-window authoring cache: a forced import always recompiles
             VFXGraph.UnregisterAuthoringCompileData(AssetDatabase.GUIDFromAssetPath(assetPath));
+#endif
             AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
             sb.AppendLine("reimported " + assetPath);
             var asset = AssetDatabase.LoadAssetAtPath<UnityEngine.VFX.VisualEffectAsset>(assetPath);
