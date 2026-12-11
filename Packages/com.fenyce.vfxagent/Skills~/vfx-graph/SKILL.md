@@ -37,6 +37,7 @@ changed in place; installed as a git package instead, it is a read-only copy in 
 
 From `unity command script eval --file <file>.cs --project-path <repository root>`. The eval times out after 30 s
 unless `--timeout <seconds>` raises it; with `--result-only` its result is a JSON string, line breaks escaped: decode it.
+- `vfxops.py` in this folder applies scripts and checks a graph from Python (header).
 - `VfxGraphOps.Apply(script)` runs a script at once and returns its per-line report.
   `VfxGraphOps.ApplyToFile(@"<script>", "<report path>")` runs it on a later editor tick instead, for work past the
   eval's timeout, and writes the report to a file: poll until it exists. Keep script and report file names distinct.
