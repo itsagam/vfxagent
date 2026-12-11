@@ -115,13 +115,18 @@ public static class VfxSelfTest
         string clipA = Root + "ClipA.vfx", clipB = Root + "ClipB.vfx";
         string clip2A = Root + "Clip2A.vfx", clip2B = Root + "Clip2B.vfx";
         string conv = Root + "Conv.vfx", convSub = Root + "Conv.vfxoperator";
-        string hl = Root + "Hlsl.vfx", hl2 = Root + "HlslBad.vfx", hl3 = Root + "HlslGpu.vfx";
+        string hl = Root + "Hlsl.vfx", hl2 = Root + "HlslBad.vfx", hl3 = Root + "HlslGpu.vfx", hl4 = Root + "HlslEarly.vfx";
         // HLSL test files are written to disk WITHOUT importing them: hlsl must import them itself (0.1.2)
-        string hOk = Root + "SelfTestOk.hlsl", hTwo = Root + "SelfTestTwo.hlsl", hBad = Root + "SelfTestBad.hlsl", hGpu = Root + "SelfTestGpu.hlsl";
+        string hOk = Root + "SelfTestOk.hlsl", hTwo = Root + "SelfTestTwo.hlsl", hBad = Root + "SelfTestBad.hlsl", hGpu = Root + "SelfTestGpu.hlsl",
+            hEarly = Root + "SelfTestEarly.hlsl";
         File.WriteAllText(hOk, "void SelfTestOk(inout VFXAttributes attributes, float Amount)\n{\n    attributes.size *= Amount;\n}\n");
         File.WriteAllText(hTwo, "void SelfTestTwoA(inout VFXAttributes attributes)\n{\n    attributes.size *= 1.0;\n}\n\nvoid SelfTestTwoB(inout VFXAttributes attributes)\n{\n    attributes.size *= 2.0;\n}\n");
         File.WriteAllText(hBad, "void SelfTestBad(inout VFXAttributes attributes)\n{\n    attributes.stripIndex = 1;\n}\n");
         File.WriteAllText(hGpu, "void SelfTestGpu(inout VFXAttributes attributes)\n{\n    attributes.size = undeclaredThing;\n}\n");
+        // an early return before a loop: compiles everywhere, but warns on Metal and Vulkan
+        File.WriteAllText(hEarly, "/// Hidden\nfloat SelfTestEarlySum(float a, uint n)\n{\n    if (a < 0.0)\n        return 0.0;\n    float total = a;\n"
+            + "    for (uint i = 0u; i < n; i++)\n        total += a;\n    return total;\n}\n\n"
+            + "void SelfTestEarly(inout VFXAttributes attributes)\n{\n    attributes.size = SelfTestEarlySum(attributes.size, (uint)(attributes.size * 8.0)) * 0.1;\n}\n");
 
         string hr = Root + "HlslRelink.vfx", hSig = Root + "SelfTestSig.hlsl", hSig2 = Root + "SelfTestSig2.hlsl";
         File.WriteAllText(hSig, "void SelfTestSig(inout VFXAttributes attributes, float Amount, float Gain)\n{\n    attributes.size *= Amount * Gain;\n}\n");
@@ -359,6 +364,10 @@ public static class VfxSelfTest
                 Log("shader error(s) in")),
             C("gpucheck_clean", S($"open {hl}", "gpucheck"),
                 Log("no shader errors")),
+            C("gpucheck_warning", S($"copy {Src} {hl4}", $"hlsl Update \"Early\" file={hEarly} function=SelfTestEarly", "save", "gpucheck"),
+                Log("no shader errors, "),
+                Log("warning: use of potentially uninitialized variable (SelfTestEarlySum)"),
+                Log("on Metal, Vulkan")),
             C("blackboard", blackboard,
                 Desc(bb, "EXPOSED 'Rate' : Single = 120"),
                 Desc(bb, "<- P:Rate"),

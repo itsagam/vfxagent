@@ -271,7 +271,7 @@ share a name (`And` exists as both a logical and a bitwise operator), add `#k`, 
 | `space <ctx> "<block>" <slot> <None\|Local\|World>` | slot space |
 | `dataspace <ctx> <Local\|World>` | coordinate space of a whole particle system |
 | `hlsl <ctx> "<block>" file=<path> function=<name> [relink=byname\|none]` | add or update a Custom HLSL block from a `.hlsl` file (imports a fresh file; fails on an invalid block; warns on multi-function files). On update every input is unlinked, then relinked by input name (`none`: left unlinked); the log names each input's source parameter |
-| `gpucheck` | GPU shader errors of the compute kernels (never in the compile report) |
+| `gpucheck` | GPU shader errors and warnings of the compute kernels and render shaders, on the editor's API, Metal and Vulkan (never in the compile report) |
 
 ### Wire
 | Op | Effect |

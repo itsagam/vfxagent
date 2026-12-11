@@ -76,7 +76,8 @@ n-th block with that name (0-based).
   source syntax); one fed by an operator shows `<- O<n>.<slot>`. Each system shows its title and `space=Local|World`.
   A spaceable input in World space shows `[World]`, and an output shows its `cullMode` even when its Shader Graph
   hides it.
-- `gpucheck` - compile the graph and report the GPU shader errors of its compute kernels and render shaders.
+- `gpucheck` - compile the graph's compute kernels and render shaders for the editor's graphics API, Metal and Vulkan,
+  and report their GPU shader errors and warnings, each with the APIs and shaders it came from.
 
 **Contexts and blocks**
 - `addctx <ContextType> <id> [setting=value ...]` - new context; select it as `#<id>` in later lines.
@@ -316,6 +317,8 @@ Capsule, Cylinder, Plane), which have no asset path.
   `scale`.
 - **A Shader Graph output's Custom HLSL cannot read a StructuredBuffer of a [VFXType] struct:** its shader fails with
   "unrecognized identifier", which gpucheck does not report. Give the output what it needs in attributes set in Update.
+- **Return once, at a function's end:** after an early return, the compile for Metal and Vulkan warns of a potentially
+  uninitialized variable named after the function. Set a local in each branch and return it.
 - **An output's Custom HLSL can read the camera that draws it:** its position from `VFXGetViewWorldPosition()`, and
   whether it is a perspective one from `IsPerspectiveProjection()`.
 

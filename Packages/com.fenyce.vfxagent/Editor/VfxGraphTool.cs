@@ -478,20 +478,21 @@ public static class VfxGraphTool
     }
 
     /// <summary>
-    /// Returns the GPU shader errors of the graph's compute kernels and of its render (output) shaders as last imported. A
-    /// Custom HLSL that touches an attribute the context does not store ("invalid subscript"), or a syntax error, only shows
-    /// up here: the compile report still says success, and a broken output draws magenta.
+    /// Returns the GPU shader errors and warnings of the graph's compute kernels and render (output) shaders, compiled for
+    /// the editor's graphics API, Metal and Vulkan. A Custom HLSL that touches an attribute the context does not store
+    /// ("invalid subscript"), or a syntax error, only shows up here: the compile report still says success, and a broken
+    /// output draws magenta. Some messages come on one API alone, such as an early return's warning on Metal and Vulkan.
     /// </summary>
     public static string GpuCheck(string path)
     {
-        // Compile the graph like the importer (Runtime mode) and take its generated kernel sources; each compute kernel is
-        // compiled again as a temporary .compute asset, whose import gives real compiler messages (the VFX sub-asset
-        // kernels keep none, and a reimport of an unchanged graph reuses cached kernels and logs nothing).
+        // Compile the graph like the importer (Runtime mode) and take its generated shader sources; each is compiled again
+        // in memory for every API, which gives the compiler's messages (the VFX sub-assets keep none, and a reimport of an
+        // unchanged graph reuses cached kernels and logs nothing).
         var g = LoadGraph(path);
         var getMode = typeof(VFXGraph).GetMethod("GetCompilationMode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         var setMode = typeof(VFXGraph).GetMethod("SetCompilationMode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         object old = getMode.Invoke(g, null);
-        var sources = new List<(string name, string source)>();
+        var sources = new List<(string name, string source, bool compute)>();
         try
         {
             setMode.Invoke(g, new[] { Enum.Parse(old.GetType(), "Runtime") });
@@ -503,44 +504,144 @@ public static class VfxGraphTool
                 foreach (var sd in shaders)
                 {
                     var t = sd.GetType();
-                    bool compute = (bool)(t.GetField("compute")?.GetValue(sd) ?? false);
-                    if (!compute) continue;
-                    sources.Add(((string)t.GetField("name")?.GetValue(sd), (string)t.GetField("source")?.GetValue(sd)));
+                    sources.Add(((string)t.GetField("name")?.GetValue(sd), (string)t.GetField("source")?.GetValue(sd), (bool)(t.GetField("compute")?.GetValue(sd) ?? false)));
                 }
         }
         finally { setMode.Invoke(g, new[] { old }); }
-        const string Tmp = "Assets/__VfxGpuCheck";
-        var errs = new List<string>();
+
+        var targets = GpuTargets();
+        var found = new GpuFindings();
+        foreach (var (name, source, compute) in sources)
+        {
+            if (compute) GpuCheckKernel(name, source, targets, found);
+            else GpuCheckRender(name, source, targets, found);
+        }
+
+        int kernels = sources.Count(s => s.compute);
+        string checkedOnes = $"{kernels} compute kernel(s) and {sources.Count - kernels} render shader(s) on {string.Join(", ", targets.Select(t => t.name))}";
+        int errors = found.Count("error"), warnings = found.Count("warning");
+        string head = errors > 0 ? $"gpucheck: {errors} shader error(s) in {checkedOnes}, {warnings} warning(s)"
+            : warnings > 0 ? $"gpucheck: {checkedOnes}, no shader errors, {warnings} warning(s)"
+            : $"gpucheck: {checkedOnes}, no shader errors or warnings";
+        return errors + warnings == 0 ? head : head + "\n  " + string.Join("\n  ", found.Lines());
+    }
+
+    // The graphics APIs gpucheck compiles for: the editor's own, then Metal and Vulkan. An API the editor's has no shader
+    // compiler platform for (none here) compiles its kernels only.
+    static List<(string name, UnityEngine.Rendering.GraphicsDeviceType api, UnityEditor.Rendering.ShaderCompilerPlatform? platform, BuildTarget build)> GpuTargets()
+    {
+        var editor = SystemInfo.graphicsDeviceType;
+        UnityEditor.Rendering.ShaderCompilerPlatform? editorPlatform =
+            editor == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 || editor == UnityEngine.Rendering.GraphicsDeviceType.Direct3D12 ? UnityEditor.Rendering.ShaderCompilerPlatform.D3D
+            : editor == UnityEngine.Rendering.GraphicsDeviceType.Metal ? UnityEditor.Rendering.ShaderCompilerPlatform.Metal
+            : editor == UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? UnityEditor.Rendering.ShaderCompilerPlatform.Vulkan
+            : editor == UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore ? UnityEditor.Rendering.ShaderCompilerPlatform.OpenGLCore
+            : (UnityEditor.Rendering.ShaderCompilerPlatform?)null;
+        var list = new List<(string, UnityEngine.Rendering.GraphicsDeviceType, UnityEditor.Rendering.ShaderCompilerPlatform?, BuildTarget)>
+        {
+            (editor.ToString(), editor, editorPlatform, EditorUserBuildSettings.activeBuildTarget),
+        };
+        if (editor != UnityEngine.Rendering.GraphicsDeviceType.Metal)
+            list.Add(("Metal", UnityEngine.Rendering.GraphicsDeviceType.Metal, UnityEditor.Rendering.ShaderCompilerPlatform.Metal, BuildTarget.StandaloneOSX));
+        if (editor != UnityEngine.Rendering.GraphicsDeviceType.Vulkan)
+            list.Add(("Vulkan", UnityEngine.Rendering.GraphicsDeviceType.Vulkan, UnityEditor.Rendering.ShaderCompilerPlatform.Vulkan, BuildTarget.StandaloneLinux64));
+        return list;
+    }
+
+    // Each kernel of a compute shader's source, compiled for every target. ShaderUtil's in-memory compute shader and its
+    // per-API compile are engine-internal: reached through reflection.
+    static void GpuCheckKernel(string name, string source, List<(string name, UnityEngine.Rendering.GraphicsDeviceType api, UnityEditor.Rendering.ShaderCompilerPlatform? platform, BuildTarget build)> targets, GpuFindings found)
+    {
+        const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var create = typeof(ShaderUtil).GetMethod("CreateComputeShaderAsset", Static, null, new[] { typeof(string) }, null);
+        var compile = typeof(ShaderUtil).GetMethod("CompileComputeShaderVariant", Static);
+        var cs = create.Invoke(null, new object[] { source }) as ComputeShader;
+        if (cs == null) { found.Add("error", name, "did not make a compute shader", "", 0, "all"); return; }
         try
         {
-            if (!AssetDatabase.IsValidFolder(Tmp)) AssetDatabase.CreateFolder("Assets", "__VfxGpuCheck");
-            for (int i = 0; i < sources.Count; i++)
-            {
-                string file = $"{Tmp}/k{i}.compute";
-                System.IO.File.WriteAllText(file, sources[i].source);
-                AssetDatabase.ImportAsset(file, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-                var cs = AssetDatabase.LoadAssetAtPath<ComputeShader>(file);
-                if (cs == null) { errs.Add($"[{sources[i].name}] did not import as a compute shader"); continue; }
-                // the compile runs lazily: asking for each kernel makes it compile now, then the messages exist
-                bool broken = false;
-                foreach (System.Text.RegularExpressions.Match km in System.Text.RegularExpressions.Regex.Matches(sources[i].source, @"#pragma\s+kernel\s+(\w+)"))
+            int kernelCount = System.Text.RegularExpressions.Regex.Matches(source, @"#pragma\s+kernel\s+\w+").Count;
+            foreach (var target in targets)
+                for (int k = 0; k < kernelCount; k++)
                 {
-                    string kn = km.Groups[1].Value;
-                    if (!cs.HasKernel(kn) || !cs.IsSupported(cs.FindKernel(kn))) broken = true;
+                    var info = (UnityEditor.ShaderData.VariantCompileInfo)compile.Invoke(null, new object[] { cs, k, new string[0], target.api, target.build });
+                    found.Add(name, target.name, info);
                 }
-                int before = errs.Count;
-                foreach (var m in ShaderUtil.GetComputeShaderMessages(cs))
-                    if (m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error) errs.Add($"[{sources[i].name}] {m.message} (line {m.line})");
-                if (broken && errs.Count == before) errs.Add($"[{sources[i].name}] a kernel does not compile (no message text)");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(cs); }
+    }
+
+    // Each pass's vertex and fragment programs of a render shader's source, as VFX Graph draws them (instanced), compiled
+    // for every target that has a shader compiler platform.
+    static void GpuCheckRender(string name, string source, List<(string name, UnityEngine.Rendering.GraphicsDeviceType api, UnityEditor.Rendering.ShaderCompilerPlatform? platform, BuildTarget build)> targets, GpuFindings found)
+    {
+        var shader = ShaderUtil.CreateShaderAsset(source, false);
+        if (shader == null) { found.Add("error", name, "did not make a shader", "", 0, "all"); return; }
+        try
+        {
+            var data = ShaderUtil.GetShaderData(shader);
+            var keywords = new[] { "INSTANCING_ON" };
+            for (int s = 0; s < data.SubshaderCount; s++)
+            {
+                var subshader = data.GetSubshader(s);
+                for (int p = 0; p < subshader.PassCount; p++)
+                {
+                    var pass = subshader.GetPass(p);
+                    foreach (var stage in new[] { UnityEditor.Rendering.ShaderType.Vertex, UnityEditor.Rendering.ShaderType.Fragment })
+                    {
+                        if (!pass.HasShaderStage(stage)) continue;
+                        foreach (var target in targets)
+                            if (target.platform.HasValue)
+                                found.Add(name, target.name, pass.CompileVariant(stage, keywords, target.platform.Value, target.build));
+                    }
+                }
             }
         }
-        finally { AssetDatabase.DeleteAsset(Tmp); }
-        var renders = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Shader>().ToList();
-        foreach (var sh in renders.Where(ShaderUtil.ShaderHasError))
-            errs.AddRange(ShaderUtil.GetShaderMessages(sh).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error)
-                .Select(m => $"[{sh.name}] {m.message} (line {m.line})").Distinct().Take(3));
-        string checkedOnes = $"{sources.Count} compute kernel(s) and {renders.Count} render shader(s)";
-        return errs.Count == 0 ? $"gpucheck: {checkedOnes}, no shader errors" : $"gpucheck: {errs.Count} shader error(s) in {checkedOnes}\n  " + string.Join("\n  ", errs);
+        finally { UnityEngine.Object.DestroyImmediate(shader); }
+    }
+
+    // gpucheck's messages, each once with the APIs and shaders it came from, errors first.
+    sealed class GpuFindings
+    {
+        sealed class Finding
+        {
+            public string Severity, Text;
+            public readonly List<string> Apis = new List<string>(), Shaders = new List<string>();
+        }
+
+        readonly Dictionary<string, Finding> byKey = new Dictionary<string, Finding>();
+        readonly List<Finding> order = new List<Finding>();
+
+        public void Add(string shader, string api, UnityEditor.ShaderData.VariantCompileInfo info)
+        {
+            foreach (var m in info.Messages)
+            {
+                string severity = m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error ? "error" : "warning";
+                string message = System.Text.RegularExpressions.Regex.Replace(m.message, @"\s+at kernel \w+$", "");
+                Add(severity, shader, message, m.file, m.line, api);
+            }
+            if (!info.Success && !info.Messages.Any(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error))
+                Add("error", shader, "does not compile (no message text)", "", 0, api);
+        }
+
+        public void Add(string severity, string shader, string message, string file, int line, string api)
+        {
+            string where = string.IsNullOrEmpty(file) ? (line > 0 ? $"line {line}" : "") : $"{file} line {line}";
+            string text = where.Length > 0 ? $"{message} ({where})" : message;
+            string key = severity + "|" + text;
+            if (!byKey.TryGetValue(key, out var f))
+            {
+                f = new Finding { Severity = severity, Text = text };
+                byKey[key] = f;
+                order.Add(f);
+            }
+            if (!f.Apis.Contains(api)) f.Apis.Add(api);
+            if (!f.Shaders.Contains(shader)) f.Shaders.Add(shader);
+        }
+
+        public int Count(string severity) => order.Count(f => f.Severity == severity);
+
+        public IEnumerable<string> Lines() => order.OrderBy(f => f.Severity == "error" ? 0 : 1)
+            .Select(f => $"{f.Severity}: {f.Text} on {string.Join(", ", f.Apis)}, in {string.Join("; ", f.Shaders)}");
     }
 
 
