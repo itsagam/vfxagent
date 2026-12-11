@@ -126,6 +126,7 @@ n-th block with that name (0-based).
   type setting takes a type's name (`m_Type=ShotState` on a Sample Graphics Buffer, for a `[VFXType]` struct).
   e.g. `opsetting Random[0] constant=false`
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
+- `slotspace <ctx> <None|Local|World>` - the space of every spaceable input of the context's blocks at once.
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
   `Random=Uniform` or `PerComponent`.
 - A Set Attribute block's name nicifies the attribute and shows its composition and randomness:
