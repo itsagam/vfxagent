@@ -304,6 +304,8 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **Only the attributes the block's own function touches**: VFX Graph reads them from that function's body alone, so a
   helper function that writes `attributes.position` leaves it out of the context's attributes, and the GPU compile fails
   with "invalid subscript". Have a helper return values (`out` parameters) for the block function to write.
+- **An output's Custom HLSL cannot test a uint custom attribute:** it read `Element`, which Initialize wrote, as neither
+  of its values, so the test failed for every particle. Carry what an output needs in a float attribute.
 - **Name no local variable after an HLSL keyword or intrinsic** (`out`, `length`, `round`): the GPU compile fails.
 - **One function per .hlsl file**, unless every system using it stores every attribute its functions touch: each block
   includes the WHOLE file in its own context, so a second function that touches an attribute that context does not
