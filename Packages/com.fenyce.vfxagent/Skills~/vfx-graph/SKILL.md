@@ -37,7 +37,7 @@ changed in place; installed as a git package instead, it is a read-only copy in 
 
 From `unity command script eval --file <file>.cs --project-path <repository root>`. The eval times out after 30 s
 unless `--timeout <seconds>` raises it; with `--result-only` its result is a JSON string, line breaks escaped: decode it.
-- `vfxops.py` in this folder applies scripts and checks a graph from Python (header).
+- `vfxops.py` in this folder applies scripts, describes and checks a graph, from Python or the shell (header).
 - `VfxGraphOps.Apply(script)` runs a script at once and returns its per-line report.
   `VfxGraphOps.ApplyToFile(@"<script>", "<report path>")` runs it on a later editor tick instead, for work past the
   eval's timeout, and writes the report to a file: poll until it exists. Keep script and report file names distinct.
@@ -414,6 +414,8 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **An edit that does not stick**: the VFX editor keeps loaded graphs in memory. Editing the .vfx on disk does nothing
   until it reloads, and saving from the VFX window writes its in-memory version back. Edit through the ops, then save.
 - **The editor log** is `Logs/Editor.log`; a VFX import line saying "[static dependencies only]" compiled nothing.
+- **Copying over a graph Play mode played fails** (a null subgraph, or Windows error 1224): Play mode leaves VFX
+  Graph's in-memory copies of subgraphs stale, and the graphs it played mapped. Reload the editor's scripts first.
 
 ## Editing internals
 For what no op covers, from code in this package:
