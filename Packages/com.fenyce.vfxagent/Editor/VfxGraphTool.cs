@@ -358,8 +358,9 @@ public static class VfxGraphTool
     internal static VFXSlot Input(IVFXSlotContainer m, string name)
     {
         var parts = name.Split('.');
-        var slot = m.inputSlots.FirstOrDefault(s => s.property.name == parts[0])
-            ?? throw new ArgumentException($"no input '{parts[0]}' on {m.GetType().Name}; inputs: [{string.Join(", ", m.inputSlots.Select(s => s.property.name))}]");
+        var inputs = m.activationSlot != null ? m.inputSlots.Append(m.activationSlot) : m.inputSlots;  // a block's activation, _vfx_enabled
+        var slot = inputs.FirstOrDefault(s => s.property.name == parts[0])
+            ?? throw new ArgumentException($"no input '{parts[0]}' on {m.GetType().Name}; inputs: [{string.Join(", ", inputs.Select(s => s.property.name))}]");
         for (int i = 1; i < parts.Length; i++)
         {
             var parent = slot;
@@ -432,6 +433,8 @@ public static class VfxGraphTool
             string space = s.spaceable && s.space == UnityEngine.VFX.VFXSpace.World ? " [World]" : "";
             sb.AppendLine($"{indent}in  {s.property.name} : {s.property.type?.Name}{space} = {Short(s.value)}{link}");
         }
+        if (m.activationSlot != null && m.activationSlot.HasLink(true))
+            sb.AppendLine($"{indent}in  {m.activationSlot.property.name} : Boolean{InputLink(m.activationSlot, id)}");
     }
 
     // "<- O<n>.<slot>" for an input slot's incoming link(s), "<- P:<name>" for a parameter (empty when nothing is wired).

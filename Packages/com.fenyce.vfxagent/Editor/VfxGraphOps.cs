@@ -121,6 +121,13 @@ public static class VfxGraphOps
                         g.AddChild(c); s_NewCtx[t[2]] = c; dirty = true;
                         log.AppendLine($"{lineNo}: addctx {t[1]} #{t[2]} in=[{string.Join(", ", c.inputSlots.Select(x => x.property.name))}]"); break;
                     }
+                    case "alias":   // alias <id> <ctx>   one more id for a context: later lines select it as #<id> too
+                    {
+                        if (t.Count != 3) throw new Exception("alias takes <id> <ctx>");
+                        if (s_NewCtx.ContainsKey(t[1])) throw new Exception("context id #" + t[1] + " is taken");
+                        s_NewCtx[t[1]] = Ctx(g, t[2]);
+                        log.AppendLine($"{lineNo}: alias #{t[1]} -> {t[2]}"); break;
+                    }
                     case "linkflow":   // linkflow <fromCtx> <toCtx>   flow link (Update -> Output etc.); contexts as usual selectors or #id
                     {
                         var from = Ctx(g, t[1]); var to = Ctx(g, t[2]);

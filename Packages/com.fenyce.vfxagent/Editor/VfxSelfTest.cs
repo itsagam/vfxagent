@@ -232,6 +232,13 @@ public static class VfxSelfTest
                     return VfxGraphOps.Apply(script) + VfxGraphOps.Apply(script);
                 },
                 Checks = new[] { Log("ERROR", not: true), new Check { From = "log", Want = "attr add 'Foo'", Count = 2 } } },
+            C("link_block_activation", S($"copy {Src} {Root}Activation.vfx", "addblock Update Gravity", "addvariant op \"Compare\" cmp",
+                    "link2 O:cmp \"B:Update/Gravity/_vfx_enabled\"", "save"),   // a block run for some particles only
+                Log("ERROR", not: true),
+                Desc(Root + "Activation.vfx", "_vfx_enabled : Boolean  <- O")),
+            C("context_alias", S($"copy {Src} {Root}Alias.vfx", "alias up2 Update", "addblock #up2 Gravity as=g2", "save"),
+                Log("ERROR", not: true),
+                Desc(Root + "Alias.vfx", "Gravity")),
             C("sample_buffer_struct_type", S($"copy {Src} {Root}Sample.vfx", "addvariant op \"Sample Graphics Buffer\" smp m_Type=Vector3", "save"),
                 Log("ERROR", not: true),
                 Desc(Root + "Sample.vfx", "Sample Graphics Buffer")),

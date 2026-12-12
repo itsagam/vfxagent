@@ -98,6 +98,8 @@ n-th block with that name (0-based).
 - `label <ctx> "<text>"` - a context's label. `title <ctx> "<text>"` - the title of the particle system the context
   belongs to (a spawner has a label only). A title belongs to the system's particle data: remove or relink a system's
   Update and Output before its Init, or later selectors no longer find the title.
+- `alias <id> <ctx>` - one more id for a context: later lines select it as `#<id>` too, so ids made from it (`as=`)
+  stay apart when several parts of a script build into one context.
 - `linkflow <fromCtx> <toCtx>` - flow link (e.g. Update -> new Output). e.g. `linkflow Update #lit1`
 - `unlinkflow <fromCtx> <toCtx>` - remove that one flow link; errors if the contexts are not flow-linked. `removectx`
   already unlinks everything, so this is for rewiring a graph in place.
@@ -184,7 +186,9 @@ Capsule, Cylinder, Plane), which have no asset path.
   block's output, such as a Trigger Event's `evt`); dst: `Op:<id>.<slot>` |
   `B:<ctx>/<block>/<slot>` | `C:<ctx>/<slot>` | `P:<output param>`. An `<id>` may also be an existing operator's type: `O:Multiply`, `Op:Multiply#1.b`. Subgraph operator slot names are its exposed input and
   output parameter names. Link into one component of a vector input with its sub-slot: `link2 O:age "C:Output@Spark/_Data.x"`.
-  `P:<name>` as a destination must be a subgraph output parameter (`subparam out`).
+  `P:<name>` as a destination must be a subgraph output parameter (`subparam out`). A block's activation input is
+  `_vfx_enabled`: a per-particle bool linked there runs the block for those particles only (`describe` shows it when
+  linked).
   e.g. `link2 P:Wind B:Init/Velocity/velocity`  |  `link2 O:density1.Result Op:mul1.a`  |  `link2 O:mul1 P:Result`
 - `link "<param>" <ctx> "<block>" <slot>` / `linkop "<param>" <OperatorType> <slot>` / `linkctx "<param>" <ctx> <slot>` -
   link an exposed parameter to a block, operator or context input (e.g. a mesh output's mesh).
