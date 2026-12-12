@@ -29,6 +29,7 @@
 *.pidb.meta
 *.pdb.meta
 *.mdb.meta
+__pycache__/
 
 # OS
 .DS_Store

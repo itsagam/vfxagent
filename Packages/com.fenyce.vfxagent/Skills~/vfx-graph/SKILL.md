@@ -126,7 +126,8 @@ n-th block with that name (0-based).
   It also reaches a composed output's trait settings, such as a strip's `tilingMode`.
 - `opsetting <OperatorType[#n]> name=value ...` - SETTINGS of an existing operator; a value may be `asset:<path>`, and a
   type setting takes a type's name (`m_Type=ShotState` on a Sample Graphics Buffer, for a `[VFXType]` struct).
-  e.g. `opsetting Random[0] constant=false`
+  e.g. `opsetting Random[0] constant=false`. It selects by type alone: an operator the script makes takes its settings
+  in its `addop` line (`addop Switch sw m_Type=Vector4 m_EntryCount=4`).
 - `space <ctx> "<block>" <slot> <None|Local|World>` - a spaceable slot's space (e.g. a skinned mesh transform -> `World`).
 - `slotspace <ctx> <None|Local|World>` - the space of every spaceable input of the context's blocks at once.
 - A Set Attribute block's value input is `_<Attribute>` (`set Init "_Lifetime" _Lifetime=4`), or `A` and `B` with
@@ -143,6 +144,8 @@ n-th block with that name (0-based).
 - `Random`'s inputs are `Min` and `Max`.
 - The library has no vector `Multiply`: a vector linked into its float input keeps only x, with no error, so scale a
   vector one component at a time.
+- `Modulo` stays a float operator whatever is linked into it, and works out frac(a / b) b, which on the GPU can fall just
+  under a whole number: (5 + 1) mod 6 gave 5. For whole numbers, use a - floor((a + 0.5) / b) b.
 
 Values: `0.3` `12` `true` `(0,-4,0)` `(r,g,b,a)` `aabox(cx,cy,cz;sx,sy,sz)` `gradient:white-fade`
 `gradient:0=r,g,b,a;0.1=r,g,b,a` (HDR allowed) `curve:0=1;0.7=0.5;1=0` (AnimationCurve keys time=value, smoothed).
@@ -172,7 +175,7 @@ Capsule, Cylinder, Plane), which have no asset path.
 - `attr add "<name>" <float|int|uint|bool|vector2|vector3|vector4> ["description"]` / `attr rename "<old>" "<new>"` /
   `attr delete "<name>"` / `attr order "<name>" <int>` - custom attributes.
 - `addop <OperatorType> <id> [setting=value ...]` - new operator, referred to by `<id>` later in the script
-  (`Subtract`, `Divide`, `Saturate`, `OneMinus`, `Multiply`, ...). An unnamed output slot appears as `(unnamed)` in the report.
+  (`Subtract`, `Divide`, `Saturate`, `OneMinus`, `Multiply`, ...). An unnamed output slot appears as `(unnamed)` in the report; link one of its components as `O:<id>..x`.
 - `removeop <OperatorType[#n]|#id>` - delete an operator and its data links. e.g. `removeop Subtract`  |
   `removeop Saturate#2`  |  `removeop #sub1`
 
@@ -285,6 +288,10 @@ Capsule, Cylinder, Plane), which have no asset path.
 ### Particles and attributes
 - **Size defaults to 0.1**: a quad given only Set Scale is a tenth of the size meant. Set Size as well.
 - **Initialize's `bounds`** (AABox) are in system space; a graph copied from a small object keeps its tiny bounds.
+- **In a World system, an operator's spaceable input is taken as Local and turned into World for you:** a World To Local
+  matrix linked into Transform (Vector) cancels itself out, and Change Space with its input left Local warns that both
+  its spaces are the same and changes nothing. To bring a World vector into the effect's own space, link World To Local
+  into a Custom HLSL `float4x4` input, which takes its value as it is.
 - **An attribute is readable or writable in a later context only if the system stores it**: set it in Initialize first
   (`addblock Init SetAttribute attribute=alpha`). `age` is stored as soon as lifetime or age is used.
 - **A particle no block gives a lifetime never dies:** it stays until the effect stops.
@@ -428,4 +435,6 @@ For what no op covers, from code in this package:
   queried (`FindKernel` / `IsSupported`), and a reimport of an unchanged graph reuses cached kernels and logs nothing.
 - **This skill lives only here**, in the package's `Skills~/vfx-graph/`: change it in the same commit as the code it
   describes, and fold what it teaches into the section where an agent needs it. A project loads it through a symbolic
-  link to this folder, `.claude/skills/vfx-graph`, kept in its repository.
+  link to this folder, `.claude/skills/vfx-graph`, kept in its repository. On Windows, mark the link into the submodule
+  `symlink=dir` in `.gitattributes`: git makes it before the submodule is filled, as a file link nothing can open, and
+  the skill never loads.
