@@ -369,7 +369,9 @@ Capsule, Cylinder, Plane), which have no asset path.
 - **A particle's strip comes from Initialize's own `stripIndex` INPUT**, fed per particle: no block sets it (a
   `Set Strip Index` block only gives a constant, and Custom HLSL cannot write it). e.g. `addvariant op "Get|_Spawn Index" si`
   + `addvariant op "Divide" div` + `link2 O:si Op:div.a` + `link2 P:PointsPerStrip Op:div.b` + `link2 O:div C:Init/stripIndex`.
-  `particleIndexInStrip` then follows spawn order, and both are readable in the strip system's Update (Custom HLSL).
+  It and `particleIndexInStrip` are both readable in the strip system's Update (Custom HLSL). The GPU hands out
+  `particleIndexInStrip` in an order of its own, which on Metal is not spawn order: lay the points a strip gets in one
+  frame by it, never by spawn index, or the strip twists.
   Feed it through an operator: linked straight from Get Spawn Index, it is never loaded, and the GPU compile fails with
   "undeclared identifier 'stripIndex'". A particle killed in Initialize still takes its place in its strip; one whose
   strip index is past `stripCapacity` is skipped before it takes one.
